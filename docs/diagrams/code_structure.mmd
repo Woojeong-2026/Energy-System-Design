@@ -3,21 +3,19 @@ flowchart TB
     classDef t1 fill:#E7F6EC,stroke:#2E8B57,color:#123d25
     classDef t2 fill:#FFF1E0,stroke:#D9822B,color:#4a2a07
     classDef cfg fill:#F3F3F3,stroke:#777,color:#222
-    classDef old fill:#FAFAFA,stroke:#AAA,color:#777,stroke-dasharray:4 3
 
     MAIN["main.m<br/>(a)~(f) 전체 재현 · 압력/셀 온도 스윕 · 민감도 · 그림"]:::t3
     CFG["noon_config.m<br/>과제 지정 조건 (P, Tcell, TB, 효율 가정, 상수)"]:::cfg
     RT["system/run_roundtrip.m<br/>run_roundtrip(cfg)<br/>충전+방전 실행 · t_dis/t_ch 맞추기 · η_RT · 손실 내역"]:::t3
+    IMP["system/run_improvement_analysis.m<br/>(f) 개선안 ①~⑤ 누적 · 경계값 점검<br/>cf. 충전·방전 압력 분리 (과제 가정 밖)"]:::t3
     CHK["system/check_mode_result.m<br/>결과 필드 · 단위(kmol/s, W, K) · 부호 검사"]:::t3
     RULE["docs/interface_rules.md<br/>팀 연결 규칙 [1]~[7]<br/>스트림 형식 · 장치 함수 입출력 · 단위 · 부호 · 결과 필드"]:::cfg
 
     subgraph MODES["모드 모델 (저장소 최상위) — 물성은 파일 안에서 Cantera set/get"]
         direction LR
-        CH["run_charging_analysis.m<br/>run_charging_analysis(cfg)<br/>Stream 1~13 · R.P_in · R.eta_ch<br/>(set/get 방식으로 전환 중)"]:::t1
+        CH["run_charging_analysis.m<br/>run_charging_analysis(cfg)<br/>Stream 1~13 · R.P_in · R.eta_ch<br/>장치 함수: mixer · HEX · heater · SOEC · carbon_reactor ..."]:::t1
         DIS["run_discharging_analysis.m<br/>run_discharging_analysis(cfg)<br/>Stream 14~29 · R.P_out · R.eta_dis<br/>장치 함수: HEX · heater · gasifier · SOFC · CO2_separator ..."]:::t2
     end
-
-    OLD["thermo/ · system/ 예전 공통 함수<br/>stream_H · hex_counterflow · settle_heat · 표 함수<br/>(충전 코드 전환 후 삭제 예정)"]:::old
 
     CANTERA[("Cantera 3.0.0 MATLAB toolbox<br/>gri30.yaml (기체) · graphite.yaml (흑연)<br/>set · enthalpy_mole · gibbs_mole · temperature")]:::cfg
 
@@ -29,6 +27,6 @@ flowchart TB
     RULE -.-> CH
     RULE -.-> DIS
     DIS -- "set / get" --> CANTERA
-    CH -- "set / get (전환 후)" --> CANTERA
-    CH -. "전환 전까지" .-> OLD
-    OLD -.-> CANTERA
+    CH -- "set / get" --> CANTERA
+    MAIN --> IMP
+    IMP --> RT

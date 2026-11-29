@@ -4,8 +4,9 @@
 예를 들어 A가 `flow = 1 % kmol/s`, B가 `flow = 1000 % mol/s`로 쓰면 둘 다 맞지만, A의 값을 B의 함수에 넣으면 B는 1 mol/s로 읽습니다.
 이 문서는 **연결 지점에서만** 지킬 약속을 정리합니다. 각 파일의 내부 계산 순서, 변수 이름, 해석식/`fzero` 선택은 자유입니다. 같은 조건에서 결과와 수지만 맞으면 됩니다.
 
-- 2026-11-28 팀 합의: `thermo/` 공통 물성 함수 대신 **각 모드 파일에서 Cantera를 직접 set/get** 한다(수업 방식).
-  계산식과 장치 함수 구조(혼합기, HEX, 히터, 반응기, 셀 …)는 유지하고, 그 안의 물성 계산만 set/get으로 쓴다.
+- 기준 문서: **Term_Project_2026_Noon_Energy_revV4.pdf** (교수님 수정본)
+- 2026-11-28 팀 합의: 별도 물성 도우미 함수 없이 **각 모드 파일에서 Cantera를 직접 set/get** 한다(수업 방식).
+  장치 함수 구조(혼합기, HEX, 히터, 반응기, 셀 …)를 두고, 그 안에서 물성을 set/get으로 구한다. (예전 `thermo/` 공통 함수는 삭제됨)
 - 기준 구현: `run_discharging_analysis.m` 머리 주석의 규칙 [1]~[7] (이 문서와 같은 내용)
 - 통합 코드가 자동으로 확인하는 항목: `system/check_mode_result.m` (규칙 [5], [6])
 
@@ -39,17 +40,6 @@
 
 - Cantera 엔탈피는 생성엔탈피를 포함한 절대값이다. 반응 전후 엔탈피 차이에 반응열이 자동으로 들어가므로 반응열을 따로 더하지 않는다.
 - 네른스트 식의 F는 [C/mol]이므로 Gibbs 에너지 [J/kmol]는 1000으로 나눠 [J/mol]로 바꾼다.
-
-### 예전 공통 함수 → set/get 대응 (충전 코드 전환용)
-
-| 예전 공통 함수 | 모드 파일에서 직접 쓰는 형태 |
-|---|---|
-| `stream_H(th, n, T)` | `set(gas,'T',s.T,'P',s.P,'X',s.X);  H = s.moleFR*enthalpy_mole(gas);` |
-| `stream_T(th, n, H, Tlo, Thi)` (fzero) | `set(gas,'T',s.T,'P',s.P,'X',s.X);  set(gas,'H',H/(s.moleFR*meanMolecularWeight(gas)),'P',s.P);  T = temperature(gas);` |
-| `K_boudouard(th, T, Ru)` | `dG = g°_C + g°_CO2 - 2 g°_CO` (각각 `gibbs_mole`, P = p°),  `K_B = exp(-dG/(Ru*T))` |
-| `E_cell_CO(th, T, pCO, pCO2, pO2, Ru, F)` | `E0 = -(g°_CO2 - g°_CO - 0.5 g°_O2)/1000/(2F)`,  `E_rev = E0 + (R T/2F) ln[pCO pO2^0.5 / pCO2]` |
-| `hex_counterflow(th, nh, Th, nc, Tc, eff)` | `[cold_out, hot_out, Q, hx] = HEX(cold_in, hot_in, eff, gas)` (규칙 [4]) |
-| `settle_heat`, `stream_table`, `balance_table`, `heat_table` | Cantera를 부르지 않는 정산·표 함수. 방전 파일처럼 로컬 함수로 옮겨 쓰거나 그대로 써도 된다. 단 표의 열 이름은 규칙 [6]을 따른다 |
 
 ## [3] 스트림 형식 (교수님 방식 구조체)
 
@@ -120,21 +110,16 @@ stream.phase  = 'gas';           % 'gas' 또는 'graphite'
 
 ---
 
-## 확인이 필요한 것: 과제 문서 버전
+## revV4 에서 바뀐 점 (revV3 대비, 코드 반영 완료)
 
-두 모드가 서로 다른 버전의 과제 문서를 기준으로 하고 있어 통일이 필요합니다.
+| 항목 | revV3 | revV4 (적용) |
+|---|---|---|
+| 방전 18 → 19 장치 | Trim unit | **Heater H3** (가열 전력을 전기 가열에 포함) |
+| SOEC 가역전압 계산 조성 | stream 5, 12 | **stream 4, 12** |
+| SOFC 가역전압 계산 조성 | stream 20, 28 | **stream 19, 27** |
 
-| 항목 | revV3 (프로젝트에 올라간 PDF) | 현재 방전 코드 (머리 주석: revV4) | 현재 충전 코드 |
-|---|---|---|---|
-| 방전 18 → 19 장치 | Trim unit | Heater H3 | – |
-| SOFC 가역전압 계산 조성 | stream 20, 28 | stream 19, 27 | – |
-| SOEC 가역전압 계산 조성 | stream 5, 12 | – | stream 5, 12 |
+## 과제 가정 밖 계산은 cf. 로 구분
 
-가역전압 기준 스트림은 방전 효율을 크게 바꾸므로, revV4 PDF를 확인해 충전·방전 모두 같은 버전으로 맞추고 `noon_config.m`의 출처 주석도 바꿉니다.
-
-## 전환이 끝나면 정리할 것
-
-- [ ] `run_charging_analysis.m`을 set/get 방식으로 전환 (규칙 [2]~[4]), `R = run_charging_analysis(cfg)`로 호출 가능하게 유지
-- [ ] `main.m` 실행 → `check_mode_result` 통과 확인
-- [ ] 아무도 쓰지 않게 된 `thermo/` 전체와 `system/hex_counterflow.m`, `settle_heat.m`, `stream_table.m`, `balance_table.m`, `heat_table.m` 삭제
-- [ ] 구성도(`docs/diagrams/code_structure.mmd`)에서 점선 상자 삭제
+`system/run_improvement_analysis.m`의 충전·방전 압력 분리(충전 P_ch ≠ 방전 P_dis, CO2 재압축 일 포함)는
+revV4의 "CO2 is stored at 25 °C and the same pressure P" 가정을 바꾼 설계 제안이다.
+표·그림·발표에서 항상 **cf.** 로 표시하고, 과제 가정 안 결과(①~⑤ 누적)와 섞지 않는다.
