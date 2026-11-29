@@ -9,6 +9,7 @@ function IMP = run_improvement_analysis(B, outdir)
 %
 % A. 과제 가정 안의 개선안 (충전·방전이 같은 압력 P, CO2 를 같은 압력 P 로 저장)
 %    한 단계씩 누적 적용한다. 모든 값은 noon_config 의 설정만 바꿔 계산한다.
+%    (①+② 단계와 ①+②+③ 단계를 거쳐 ④, ⑤ 를 더한다)
 %      ①  열교환기 유용도 eff_hex  0.85 -> 0.95
 %      ②  공기 과잉률 lambda_O2    3    -> 2
 %      ③  충전 반응기 TB,ch        650  -> 870 degC  (= Tcell + 20 K: 반응기 발열 -> SOEC 흡열 thermal link 작동)
@@ -37,7 +38,8 @@ function IMP = run_improvement_analysis(B, outdir)
     %% A. 과제 가정 안: 누적 적용 ------------------------------------------
     steps = { ...
         "0 기준",                  "revV4 기준 조건",                       {}; ...
-        "①+②+③",                 "eff_hex 0.95, lambda_O2 2, TB,ch 870",  imp123; ...
+        "①+②",                    "eff_hex 0.95, lambda_O2 2",             imp123(1:4); ...
+        "①+②+③",                 "+ TB,ch 870 degC",                      imp123; ...
         "①+②+③+④",               "+ P = 1 bar",                           [imp123, {'P_bar', 1}]; ...
         "①+②+③+⑤",               "+ TB,dis 830 degC",                     [imp123, {'TBdis_C', 830}]; ...
         "①+②+③+④+⑤",             "+ P = 1 bar, TB,dis 830 degC",          [imp123, {'P_bar', 1, 'TBdis_C', 830}]};
@@ -74,19 +76,20 @@ function IMP = run_improvement_analysis(B, outdir)
 
     %% C. cf. 과제 가정 밖: 충전·방전 압력 분리 ----------------------------
     P_list = [1 2 5 10];
-    gridImp  = split_grid(imp123, P_list);       % ①+②+③ 설정
+    imp1235  = [imp123, {'TBdis_C', 830}];       % ①+②+③+⑤ (④ 압력은 표의 축)
+    gridImp  = split_grid(imp1235, P_list);      % ①~⑤ 설정
     gridBase = split_grid({}, P_list);           % 기준 설정
-    [eta_cf, ch_cf, dis_cf, w_cf] = split_case([imp123, {'TBdis_C', 830}], 10, 1);   % 최고 조합
-    cfRow = case_row("cf. ①+②+③+⑤, P_ch 10 / P_dis 1 bar", "과제 가정 밖 (압력 분리)", ch_cf, dis_cf, w_cf);
+    [eta_cf, ch_cf, dis_cf, w_cf] = split_case(imp1235, 10, 1);   % 최고 조합
+    cfRow = case_row("cf. ①~⑤, P_ch 10 / P_dis 1 bar", "과제 가정 밖 (압력 분리)", ch_cf, dis_cf, w_cf);
 
     fprintf('--- cf. 충전·방전 압력 분리 (과제 가정 밖: revV4 는 같은 압력 P 로 CO2 저장) ---\n');
-    fprintf('  eta_RT [%%], ①+②+③ 설정 (행: P_ch, 열: P_dis, CO2 재압축 일 반영)\n');
+    fprintf('  eta_RT [%%], ①~⑤ 설정 (행: P_ch, 열: P_dis, CO2 재압축 일 반영, 대각선 = 과제 가정)\n');
     disp(grid_table(gridImp, P_list));
     fprintf('  기준 설정에서는 최대 %.2f %% (둘 다 1 bar: %.2f %%) 로 이득이 거의 없다.\n', ...
             100*max(gridBase(:)), 100*gridBase(1, 1));
-    fprintf('  ①+②+③+⑤ + P_ch 10 / P_dis 1 bar: eta_RT = %.2f %%  (재압축 %.2f MW 포함)\n', ...
+    fprintf('  cf. ①~⑤ + P_ch 10 / P_dis 1 bar: eta_RT = %.2f %%  (재압축 %.2f MW 포함)\n', ...
             100*eta_cf, w_cf*MW);
-    writetable(grid_table(gridImp, P_list),  fullfile(outdir, 'cf_pressure_split_imp123.csv'));
+    writetable(grid_table(gridImp, P_list),  fullfile(outdir, 'cf_pressure_split_imp12345.csv'));
     writetable(grid_table(gridBase, P_list), fullfile(outdir, 'cf_pressure_split_base.csv'));
     writetable(cfRow, fullfile(outdir, 'cf_pressure_split_best.csv'));
 
@@ -109,7 +112,7 @@ function IMP = run_improvement_analysis(B, outdir)
     figure('Name', 'cf. Pressure split', 'Color', 'w', 'Position', [200 200 560 460]);
     h = heatmap(string(P_list), string(P_list), round(100*gridImp, 2));
     h.XLabel = 'P_dis [bar]';  h.YLabel = 'P_ch [bar]';
-    h.Title  = 'cf. eta_RT [%] with (1)+(2)+(3), CO2 recompression included';
+    h.Title  = 'cf. eta_RT [%] with (1)~(5), CO2 recompression included';
     saveas(gcf, fullfile(outdir, 'fig_cf_pressure_split.png'));
 
     %% 반환 ----------------------------------------------------------------
