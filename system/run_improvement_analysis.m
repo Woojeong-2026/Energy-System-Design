@@ -37,7 +37,7 @@ function IMP = run_improvement_analysis(B, outdir)
 
     %% A. 과제 가정 안: 누적 적용 ------------------------------------------
     steps = { ...
-        "0 기준",                  "revV4 기준 조건",                       {}; ...
+        "기준",                    "revV4 기준 조건",                       {}; ...
         "①+②",                    "eff_hex 0.95, lambda_O2 2",             imp123(1:4); ...
         "①+②+③",                 "+ TB,ch 870 degC",                      imp123; ...
         "①+②+③+④",               "+ P = 1 bar",                           [imp123, {'P_bar', 1}]; ...
@@ -89,8 +89,8 @@ function IMP = run_improvement_analysis(B, outdir)
             100*max(gridBase(:)), 100*gridBase(1, 1));
     fprintf('  cf. ①~⑤ + P_ch 10 / P_dis 1 bar: eta_RT = %.2f %%  (재압축 %.2f MW 포함)\n', ...
             100*eta_cf, w_cf*MW);
-    writetable(grid_table(gridImp, P_list),  fullfile(outdir, 'cf_pressure_split_imp12345.csv'));
-    writetable(grid_table(gridBase, P_list), fullfile(outdir, 'cf_pressure_split_base.csv'));
+    writetable(grid_table(gridImp, P_list),  fullfile(outdir, 'cf_pressure_split_imp12345.csv'), 'WriteRowNames', true);
+    writetable(grid_table(gridBase, P_list), fullfile(outdir, 'cf_pressure_split_base.csv'),     'WriteRowNames', true);
     writetable(cfRow, fullfile(outdir, 'cf_pressure_split_best.csv'));
 
     %% 그림 ----------------------------------------------------------------
@@ -111,8 +111,8 @@ function IMP = run_improvement_analysis(B, outdir)
     % 압력 분리 히트맵
     figure('Name', 'cf. Pressure split', 'Color', 'w', 'Position', [200 200 560 460]);
     h = heatmap(string(P_list), string(P_list), round(100*gridImp, 2));
-    h.XLabel = 'P_dis [bar]';  h.YLabel = 'P_ch [bar]';
-    h.Title  = 'cf. eta_RT [%] with (1)~(5), CO2 recompression included';
+    h.XLabel = 'P_{dis} [bar]';  h.YLabel = 'P_{ch} [bar]';
+    h.Title  = 'cf. \eta_{RT} [%] with (1)~(5), CO_2 recompression included';
     saveas(gcf, fullfile(outdir, 'fig_cf_pressure_split.png'));
 
     %% 반환 ----------------------------------------------------------------
@@ -178,8 +178,9 @@ function row = case_row(name, change, ch, dis, W_rc)
     s.P_ch_bar      = ch.cfg.P_bar;
     s.P_dis_bar     = dis.cfg.P_bar;
     s.P_in_MW       = ch.P_in*1e-6;
-    s.P_out_MW      = dis.P_out*1e-6;
-    s.W_recomp_MW   = W_rc*1e-6;
+    s.P_out_MW      = (dis.P_out - W_rc)*1e-6;   % 순출력 (압력 분리 시 CO2 재압축 전력 차감 후)
+    s.P_out_dis_MW  = dis.P_out*1e-6;            % 방전 모드 자체 순출력 (재압축 차감 전)
+    s.W_recomp_MW   = W_rc*1e-6;                 % CO2 재압축 전력 (같은 압력이면 0)
     s.Qel_ch_MW     = ch.Qel_tot*1e-6;
     s.Qel_dis_MW    = dis.Qel_tot*1e-6;
     s.Qlink_ch_MW   = ch.link.Q*1e-6;

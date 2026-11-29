@@ -1,10 +1,8 @@
-function R = run_discharging_analysis(cfg, th)
+function R = run_discharging_analysis(cfg)
 % RUN_DISCHARGING_ANALYSIS  방전 모드 (Stream 14~29) - 교수님 수업 방식 + 팀 연결 규칙
 %
 %   R = run_discharging_analysis()         : 기준 조건 계산 + 결과 화면 출력
-%   R = run_discharging_analysis(cfg)      : 조건 cfg 로 계산, 출력 없이 R 반환
-%   R = run_discharging_analysis(cfg, th)  : run_roundtrip.m 호출 형식 호환용
-%                                            (th 는 받기만 하고 쓰지 않는다. 물성은 이 파일에서 set/get)
+%   R = run_discharging_analysis(cfg)      : 조건 cfg 로 계산, 출력 없이 R 반환 (run_roundtrip 호출 형식)
 %
 % 기준 문서: Term_Project_2026_Noon_Energy_revV4.pdf
 %   - 18 -> 19 는 Trim unit 이 아니라 Heater H3 (revV4 Figure 2 수정)
@@ -14,7 +12,7 @@ function R = run_discharging_analysis(cfg, th)
 %  팀 연결 규칙 (충전/방전 파일이 서로 만나는 지점의 약속)
 % ======================================================================
 %  [1] 공통 설정 : 과제 조건은 모두 noon_config.m 에서 가져온다. 이 파일 안에 조건 숫자를 쓰지 않는다.
-%  [2] 물성      : 팀 thermo/ 함수는 쓰지 않고, 각 모드 파일에서 Cantera 를 직접 set/get 한다.
+%  [2] 물성      : 별도 물성 함수 없이, 각 모드 파일에서 Cantera 를 직접 set/get 한다.
 %                  기체 'gri30.yaml', 고체 탄소 'graphite.yaml' (과제 지정)
 %  [3] 스트림 형식 (교수님 방식 구조체)
 %        stream.T       온도 [K]

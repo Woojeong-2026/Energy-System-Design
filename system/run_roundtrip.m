@@ -1,9 +1,8 @@
-function C = run_roundtrip(cfg, ~)
+function C = run_roundtrip(cfg)
 % RUN_ROUNDTRIP  충전 + 방전 모드를 같은 조건으로 풀고 왕복 효율을 계산한다 (통합 함수)
 %
 %   C = run_roundtrip(cfg)
 %     cfg : noon_config() 의 반환값 (팀 연결 규칙 [1]: 조건은 여기서만 받는다)
-%     두 번째 인자는 예전 호출 형식 run_roundtrip(cfg, th) 호환용으로 받기만 하고 쓰지 않는다.
 %     물성은 각 모드 파일이 Cantera 를 직접 set/get 해서 구한다 (규칙 [2], 2026-11-28 팀 합의).
 %
 %   C.ch, C.dis : run_charging_analysis / run_discharging_analysis 결과 구조체
