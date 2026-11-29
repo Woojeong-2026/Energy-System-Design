@@ -1,13 +1,12 @@
-function R = run_charging_analysis(cfg, th)
+function R = run_charging_analysis(cfg)
 % RUN_CHARGING_ANALYSIS  충전 모드의 물질수지, 에너지수지 및 성능 계산 (Stream 1~13)
 %
 %   R = run_charging_analysis()         : 기준 조건 계산 및 결과 출력
-%   R = run_charging_analysis(cfg)      : 지정 조건의 결과 구조체 R 반환
-%   R = run_charging_analysis(cfg, th)  : main / run_roundtrip 호출 형식
+%   R = run_charging_analysis(cfg)      : 지정 조건의 결과 구조체 R 반환 (run_roundtrip 호출 형식)
 %   R = run_charging_analysis('report') : 압력·온도 비교 및 개선안 CSV/PNG 저장
 %
 % noon_config.m과 같은 폴더에서 실행한다. MATLAB + Cantera 3.0.0 legacy toolbox 필요.
-% cfg는 운전 조건이며, th는 호출 형식 호환용으로 계산에 사용하지 않는다.
+% cfg는 운전 조건(noon_config)이다.
 % 물성은 지역 함수에서 Cantera 상태를 설정한 후 직접 조회한다.
 %
 % 스트림 정의: T [K], P [Pa], X [NSP x 1 몰분율], moleFR [kmol/s], phase.

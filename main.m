@@ -70,6 +70,26 @@ B   = run_roundtrip(cfg);                        % 충전 + 방전 + 왕복 효�
 ch  = B.ch;                                      % 충전 모드 결과 (Stream 1~13)
 dis = B.dis;                                     % 방전 모드 결과 (Stream 14~29)
 
+% ---- 물성 확인: Cantera 의 h, s, g 관계 (과제: enthalpy, entropy, standard Gibbs energy) ----
+%   두 모드 파일은 평형상수 K_B 와 E° 계산에 gibbs_mole (순수 성분, p° = 1 bar) 을 쓴다.
+%   같은 상태에서 g° = h° - T s° 로 따로 계산해 같은 값인지 확인한다. [J/kmol]
+gas_chk = Solution('gri30.yaml');  c_chk = Solution('graphite.yaml');
+T_chk = [cfg.TBch_C, cfg.TBdis_C, cfg.Tcell_C] + 273.15;     % 반응기·셀 온도 [K]
+fprintf('\n--- 물성 확인: g° = h° - T s° (Cantera, p° = 1 bar) ---\n');
+for T = T_chk
+    for sp = ["CO", "CO2", "O2", "C(gr)"]
+        if sp == "C(gr)"
+            ph = c_chk;  set(ph, 'T', T, 'P', cfg.p0);
+        else
+            ph = gas_chk;  set(ph, 'T', T, 'P', cfg.p0, 'X', char(sp + ":1"));
+        end
+        g_direct = gibbs_mole(ph);                                   % [J/kmol]
+        g_hs     = enthalpy_mole(ph) - T*entropy_mole(ph);           % h - T s [J/kmol]
+        fprintf('  T = %6.1f K  %-6s  h = %9.2f MJ/kmol  s = %7.2f kJ/(kmol K)  g = %9.2f MJ/kmol  |g - (h - Ts)| = %.1e J/kmol\n', ...
+                T, sp, enthalpy_mole(ph)*1e-6, entropy_mole(ph)*1e-3, g_direct*1e-6, abs(g_direct - g_hs));
+    end
+end
+
 % ---- (a) 스트림 표: 몰유량, 질량유량, 조성, 온도, 압력 ----
 streams = [ch.streams; dis.streams];             % Stream 1~29 를 한 표로
 fprintf('\n--- (a) Stream 1~29 ---\n');
@@ -353,4 +373,8 @@ function save_case(C, outdir, tag)
     writetable([C.ch.balance; C.dis.balance], fullfile(outdir, ['balance_' tag '.csv']));
     writetable([C.ch.heat; C.dis.heat],       fullfile(outdir, ['heat_' tag '.csv']));
     writetable(C.loss,                        fullfile(outdir, ['loss_' tag '.csv']));
+    % 열교환기 HEX 1, 3, 4: 전달열·최대 전달열 [W], 최소 온도차 [K], 입출구 온도 [K]
+    hexTab = struct2table([C.ch.hex; C.dis.hex]);
+    hexTab.name = string(hexTab.name);           % 두 모드의 이름 형식(char/string) 통일
+    writetable(hexTab, fullfile(outdir, ['hex_' tag '.csv']));
 end
