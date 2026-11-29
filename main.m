@@ -2,7 +2,7 @@
 %  Energy System Design (38609) 2026 Fall - Term Project
 %  Carbon Oxygen Energy Storage Inspired by Noon Energy
 %
-%  팀원 3 (통합 담당): 물성 도우미 함수 + 전체 시스템 통합 + 민감도 분석
+%  팀원 3 (통합 담당): 물성 계산 규칙 / 팀 연결 규칙 + 전체 시스템 통합 + 민감도 분석
 %
 %  이 스크립트 하나로 보고서의 모든 결과를 재현한다 (과제: "single main MATLAB script").
 %    [1] 기준 조건 (P = 5 bar, Tcell = 850 degC)
@@ -18,38 +18,46 @@
 %  필요: MATLAB R2026a, Cantera 3.0.0 MATLAB toolbox (경로 등록)
 %
 %  폴더 구성
-%    noon_config.m : 과제 지정 조건 (모든 입력값)
-%    thermo/       : Cantera 물성 도우미 함수 (팀원 3)
-%    system/       : 공통 장치 모델, 수지표, 왕복 효율 통합 (팀원 3)
-%    run_charging_analysis.m    : 충전 모드 Stream 1~13 (팀원 1)
-%    run_discharging_analysis.m : 방전 모드 Stream 14~29 (팀원 2)
-%      두 파일 모두 R = run_xxx_analysis(cfg, th) 로 부르면 화면 출력 없이 결과만 돌려준다.
+%    noon_config.m              : 과제 지정 조건 (모든 입력값)                       (팀원 3)
+%    run_charging_analysis.m    : 충전 모드 Stream 1~13                             (팀원 1)
+%    run_discharging_analysis.m : 방전 모드 Stream 14~29                            (팀원 2)
+%      두 파일 모두 R = run_xxx_analysis(cfg) 로 부르면 화면 출력 없이 결과만 돌려준다.
 %      인자 없이 단독 실행하면 각 모드만 따로 분석한다.
+%    system/run_roundtrip.m     : 충전 + 방전 실행, 운전 시간 맞추기, 왕복 효율, 손실 내역 (팀원 3)
+%    system/check_mode_result.m : 두 모드 결과가 연결 규칙(이름, 단위, 부호)을 지키는지 검사 (팀원 3)
+%    docs/interface_rules.md    : 팀 연결 규칙 전문 (스트림 형식, 장치 함수 입출력, 단위, 부호, 결과 필드)
+%    thermo/, system/ 의 나머지 : 예전 공통 물성/장치 함수. 충전 코드가 set/get 방식으로 바뀌기 전까지만 사용
 %
-%  부호 규약 (전체 공통)
-%    Q > 0 : 장치로 들어가는 열 (가열 필요),  Q < 0 : 장치에서 빼내는 열
-%    W > 0 : 장치로 들어가는 전력
-%    보고용 P_in (충전 입력), P_out (방전 순출력) 은 모두 양수로 표기
+%  물성 계산 (2026-11-28 팀 합의, 연결 규칙 [2])
+%    공통 물성 함수(thermo/) 대신 각 모드 파일이 Cantera 를 직접 set/get 한다 (수업 방식).
+%      기체: Solution('gri30.yaml'),  흑연: Solution('graphite.yaml') (과제 지정)
+%      예) set(gas, 'T', T, 'P', P, 'X', X);  h = enthalpy_mole(gas);      % [J/kmol]
+%          set(gas, 'H', h_mass, 'P', P);     T = temperature(gas);        % h_mass [J/kg]
+%    장치 함수 구조(혼합기, HEX, 히터, 셀 ...)는 그대로 두고, 그 안의 물성 계산만 set/get 으로 쓴다.
+%
+%  부호 규약 (전체 공통, 연결 규칙 [5])
+%    수지 부호  : Q > 0 장치로 들어가는 열 (가열 필요),  W > 0 장치로 들어가는 전력
+%                 에너지수지 Q + W = sum(H_out) - sum(H_in)   (발전하는 SOFC 의 W 는 음수)
+%    성능표 부호: P_in (충전 입력), P_out (방전 순출력), 셀 전력, 분리기·압축 전력, 전기 가열은 양수 크기로 표기
+%    단위       : 계산은 SI (kmol/s, K, Pa, W). 표에서만 MW, degC, bar 로 바꾼다.
 
 clear; clc; close all;
 
 here = fileparts(mfilename('fullpath'));         % 이 스크립트가 있는 폴더
 if isempty(here), here = pwd; end                % 섹션 단위로 실행할 때는 현재 폴더 사용
-addpath(here, fullfile(here, 'thermo'), fullfile(here, 'system'));   % 최상위(모드 파일) + 공통 함수 폴더
+addpath(here, fullfile(here, 'system'));         % 최상위(모드 파일, noon_config) + 통합 함수 폴더
+% (충전 코드가 아직 thermo/, system/ 공통 함수를 쓰는 동안에는 run_charging_analysis 가 스스로 경로를 추가한다)
 
 outdir = fullfile(here, 'results');              % 결과 저장 폴더
 if ~exist(outdir, 'dir'), mkdir(outdir); end
 
-th  = thermo_init();                             % Cantera 물성 객체 (한 번만 생성)
 cfg = noon_config();                             % 과제 기준 조건
 MW  = 1e-6;                                      % W -> MW 환산 계수
-
-fprintf('Cantera MATLAB toolbox 문법: %s\n', th.api);
 
 %% [1] 기준 조건 ------------------------------------------------------------
 fprintf('\n================ [1] 기준 조건: P = %g bar, Tcell = %g degC ================\n', ...
         cfg.P_bar, cfg.Tcell_C);
-B   = run_roundtrip(cfg, th);                    % 충전 + 방전 + 왕복 효율
+B   = run_roundtrip(cfg);                        % 충전 + 방전 + 왕복 효율 (+ 연결 규칙 검사)
 ch  = B.ch;                                      % 충전 모드 결과 (Stream 1~13)
 dis = B.dis;                                     % 방전 모드 결과 (Stream 14~29)
 
@@ -138,7 +146,7 @@ fprintf('  eta_RT  = %.4f (%.2f %%)   [E_out/E_in 직접 계산: %.4f]\n', ...
 % 그러나 같은 탄소 재고는 절반 시간에 소진되므로(t_dis = t_ch/2) 에너지 비 E_out/E_in 은 그대로다.
 % 즉 전력의 비는 두 모드의 탄소 처리 속도를 어떻게 잡느냐에 따라 달라지는 값이고,
 % 왕복 효율은 같은 N_C 에 대한 에너지의 비로만 정의된다.
-B2 = run_roundtrip(noon_config('nC_dis', 2.0), th);
+B2 = run_roundtrip(noon_config('nC_dis', 2.0));
 fprintf('  [예] 방전 속도 2 kmol/s: P_out/P_in = %.4f (전력 비),  t_dis/t_ch = %.2f,  E_out/E_in = %.4f (왕복 효율)\n', ...
         B2.dis.P_out/B2.ch.P_in, B2.t_ratio, B2.eta_RT_energy);
 
@@ -146,7 +154,7 @@ fprintf('  [예] 방전 속도 2 kmol/s: P_out/P_in = %.4f (전력 비),  t_dis/
 P_list = [1 2 5 10];                             % 시스템 압력 [bar]
 sweepP = table();
 for k = 1:numel(P_list)
-    C = run_roundtrip(noon_config('P_bar', P_list(k)), th);
+    C = run_roundtrip(noon_config('P_bar', P_list(k)));
     sweepP = [sweepP; summary_row(C)];                                   %#ok<AGROW>
     save_case(C, outdir, sprintf('P%gbar', P_list(k)));                  % (a)~(c) 표 저장
 end
@@ -158,7 +166,7 @@ writetable(sweepP, fullfile(outdir, 'sweep_pressure.csv'));
 T_list = [750 800 850 900];                      % 셀 온도 [degC]
 sweepT = table();
 for k = 1:numel(T_list)
-    C = run_roundtrip(noon_config('Tcell_C', T_list(k)), th);
+    C = run_roundtrip(noon_config('Tcell_C', T_list(k)));
     sweepT = [sweepT; summary_row(C)];                                   %#ok<AGROW>
     save_case(C, outdir, sprintf('Tcell%gC', T_list(k)));
 end
@@ -198,7 +206,7 @@ eta_ch_pct = zeros(0, 1);  eta_dis_pct = zeros(0, 1);  eta_RT_pct = zeros(0, 1);
 d_eta_RT_pt = zeros(0, 1);
 for i = 1:size(sens_def, 1)
     for v = sens_def{i, 2}
-        C = run_roundtrip(noon_config(sens_def{i, 1}, v), th);
+        C = run_roundtrip(noon_config(sens_def{i, 1}, v));
         Parameter(end + 1, 1)   = sens_def{i, 1};                        %#ok<SAGROW>
         Value(end + 1, 1)       = v;                                     %#ok<SAGROW>
         eta_ch_pct(end + 1, 1)  = 100*C.eta_ch;                          %#ok<SAGROW>
@@ -215,7 +223,7 @@ writetable(sens, fullfile(outdir, 'sensitivity.csv'));
 % ---- 개선안 조합 예시: 민감도가 큰 항목을 함께 적용 ----
 %   열교환기 유용도 0.95, 공기 과잉률 2, 충전 반응기 870 degC (thermal link 작동)
 cfg_imp = noon_config('eff_hex', 0.95, 'lambda_O2', 2, 'TBch_C', 870);
-I1 = run_roundtrip(cfg_imp, th);
+I1 = run_roundtrip(cfg_imp);
 fprintf('--- 개선안 조합 (eff_hex 0.95, lambda_O2 2, TB,ch 870 degC) ---\n');
 fprintf('  eta_ch %.2f -> %.2f %%,  eta_dis %.2f -> %.2f %%,  eta_RT %.2f -> %.2f %%\n', ...
         100*B.eta_ch, 100*I1.eta_ch, 100*B.eta_dis, 100*I1.eta_dis, 100*B.eta_RT, 100*I1.eta_RT);
