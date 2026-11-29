@@ -20,7 +20,7 @@
 %    [3] (e) 셀 온도 스윕  Tcell = 750, 800, 850, 900 degC
 %    [4] (f) 손실 내역과 민감도 분석 (효율 개선 방향)
 %    [5] (f) 개선안 계산 (system/run_improvement_analysis.m)
-%        과제 가정 안의 누적 개선안 ①~⑤, thermal link 경계값 점검,
+%        과제 가정 안의 누적 개선안 ①~⑤, 동일 압력 스캔(①②③⑤), thermal link 경계값 점검,
 %        cf. 과제 가정 밖 설계 제안: 충전·방전 압력 분리 (CO2 재압축 일 포함)
 %    [6] 그림
 %  결과 CSV/PNG 는 results/ 폴더에 저장된다.
@@ -77,7 +77,7 @@ gas_chk = Solution('gri30.yaml');  c_chk = Solution('graphite.yaml');
 T_chk = [cfg.TBch_C, cfg.TBdis_C, cfg.Tcell_C] + 273.15;     % 반응기·셀 온도 [K]
 fprintf('\n--- 물성 확인: g° = h° - T s° (Cantera, p° = 1 bar) ---\n');
 for T = T_chk
-    for sp = ["CO", "CO2", "O2", "C(gr)"]
+    for sp = ["CO", "CO2", "O2", "N2", "C(gr)"]                      % 과제 지정 물질 5개
         if sp == "C(gr)"
             ph = c_chk;  set(ph, 'T', T, 'P', cfg.p0);
         else
@@ -88,6 +88,21 @@ for T = T_chk
         fprintf('  T = %6.1f K  %-6s  h = %9.2f MJ/kmol  s = %7.2f kJ/(kmol K)  g = %9.2f MJ/kmol  |g - (h - Ts)| = %.1e J/kmol\n', ...
                 T, sp, enthalpy_mole(ph)*1e-6, entropy_mole(ph)*1e-3, g_direct*1e-6, abs(g_direct - g_hs));
     end
+end
+
+% ---- 물성 출처 확인: 298.15 K 생성엔탈피를 NIST-JANAF 표 값과 비교 [MJ/kmol] ----
+%   Cantera 엔탈피는 298.15 K 원소 기준이므로 298.15 K 값이 곧 표준 생성엔탈피다.
+fprintf('--- 물성 확인: 298.15 K 생성엔탈피, Cantera vs NIST-JANAF [MJ/kmol] ---\n');
+sp_ref = ["CO", "CO2", "O2", "N2", "C(gr)"];
+h_ref  = [-110.53, -393.52, 0, 0, 0];                            % NIST-JANAF 표 값
+for k = 1:numel(sp_ref)
+    if sp_ref(k) == "C(gr)"
+        set(c_chk, 'T', 298.15, 'P', cfg.p0);  h_ct = enthalpy_mole(c_chk);
+    else
+        set(gas_chk, 'T', 298.15, 'P', cfg.p0, 'X', char(sp_ref(k) + ":1"));  h_ct = enthalpy_mole(gas_chk);
+    end
+    fprintf('  %-6s  Cantera %9.3f   NIST-JANAF %9.3f   차이 %7.3f\n', ...
+            sp_ref(k), h_ct*1e-6, h_ref(k), h_ct*1e-6 - h_ref(k));
 end
 
 % ---- (a) 스트림 표: 몰유량, 질량유량, 조성, 온도, 압력 ----
@@ -219,6 +234,27 @@ disp(B.loss);
 fprintf('  사이클 에너지 닫힘 잔차 = %.2e J/kmol-C\n', B.closure);
 writetable(B.loss, fullfile(outdir, 'base_loss_breakdown.csv'));
 
+% ---- 참고: 가역전압을 셀 출구 조성으로 계산했다면 (revV4 는 입구 4/12, 19/27 조성 사용) ----
+%   셀 전류 I 와 손실 0.10 V 는 그대로, E_rev 만 출구 조성(5/12, 20/28)으로 바꾼 비교.
+%   충전: V < V_tn 이므로 늘어난 셀 전력만큼 SOEC 흡열(전기 가열)이 줄어 P_in 은 그대로.
+%   방전: 줄어든 발전만큼 SOFC 발열이 늘지만 link 는 이미 가스화기 흡열(받는 쪽)로 제한되어
+%         늘어난 열은 전부 방출 -> P_out 은 I*dE 만큼 감소.
+iCO = speciesIndex(gas_chk, 'CO');  iCO2 = speciesIndex(gas_chk, 'CO2');  iO2 = speciesIndex(gas_chk, 'O2');
+Tc  = cfg.Tcell_C + 273.15;  Pp = cfg.P_bar*1e5/cfg.p0;           % 셀 온도 [K], P/p° [-]
+Rm  = cfg.Ru/1000;                                                % [J/(mol K)]
+Erev = @(E0, sf, so) E0 + Rm*Tc/(2*cfg.F)*log((sf.X(iCO)*Pp)*sqrt(so.X(iO2)*Pp)/(sf.X(iCO2)*Pp));
+E_ch_out  = Erev(ch.cell.E0,  ch.st{5},   ch.st{12});             % 출구 5, 12
+E_dis_out = Erev(dis.cell.E0, dis.st{20}, dis.st{28});            % 출구 20, 28
+P_out_ref = dis.P_out - dis.cell.I*(dis.cell.E_rev - E_dis_out);
+assert(E_ch_out + cfg.dV_loss < ch.cell.V_tn, '출구 조성 기준에서도 V < V_tn 이어야 합니다.');
+assert(dis.link.Q < cfg.f_link*abs(dis.units(string({dis.units.name}) == "SOFC").Q), ...
+       'link 가 가스화기 흡열로 제한되는 경우에만 이 비교가 성립합니다.');
+fprintf('--- 참고: 가역전압 조성 비교 (revV4 = 입구 조성) ---\n');
+fprintf('  SOEC E_rev: 입구 4/12 %.4f V, 출구 5/12 %.4f V -> 셀 전력 %+.2f MW, 전기 가열 %+.2f MW, P_in 그대로\n', ...
+        ch.cell.E_rev, E_ch_out, ch.cell.I*(E_ch_out - ch.cell.E_rev)*MW, -ch.cell.I*(E_ch_out - ch.cell.E_rev)*MW);
+fprintf('  SOFC E_rev: 입구 19/27 %.4f V, 출구 20/28 %.4f V -> P_out %.2f -> %.2f MW, eta_RT %.2f -> %.2f %%\n', ...
+        dis.cell.E_rev, E_dis_out, dis.P_out*MW, P_out_ref*MW, 100*B.eta_RT, 100*(P_out_ref/dis.nC)/(ch.P_in/ch.nC));
+
 % ---- 민감도: 한 번에 변수 하나만 바꾼다 (나머지는 기준 조건) ----
 %   {설정 이름, 시험 값들}
 sens_def = { ...
@@ -251,6 +287,7 @@ writetable(sens, fullfile(outdir, 'sensitivity.csv'));
 
 %% [5] (f) 개선안 계산 ------------------------------------------------------
 %   A. 과제 가정 안: ①+②+③ (eff_hex 0.95, lambda_O2 2, TB,ch 870) 에 ④ P 1 bar, ⑤ TB,dis 830 을 누적
+%      + 제안 운전점 ①~⑤ (P 2 bar), D. 동일 압력 스캔 P = 1~10 bar (①②③⑤ 설정)
 %   B. thermal link 경계값(20 K) 점검: TB,ch 869/870/880, TB,dis 830/831, Tcell 820/819
 %   C. cf. 과제 가정 밖: 충전·방전 압력 분리 (revV4 는 같은 압력 P 로 CO2 저장)
 fprintf('\n================ [5] (f) 개선안 ================\n');
@@ -289,25 +326,32 @@ saveas(gcf, fullfile(outdir, 'fig_sweep_pressure.png'));
 
 % (e) 셀 온도 영향: 전압, 전기 가열, thermal link, 효율
 figure('Name', '(e) Cell temperature sweep', 'Color', 'w', 'Position', [120 120 1100 650]);
+% 방전 thermal link 경계: Tcell = TB,dis + dT_link (= 820 degC). 그 아래에서는 link 0 (계단 변화)
+T_link = cfg.TBdis_C + cfg.dT_link;
 subplot(2, 2, 1);
 plot(sweepT.Tcell_C, sweepT.V_ch, 'o-', sweepT.Tcell_C, sweepT.V_dis, 's-', ...
      sweepT.Tcell_C, sweepT.Erev_ch, 'o--', sweepT.Tcell_C, sweepT.Erev_dis, 's--', 'LineWidth', 1.5); grid on;
 xlabel('T_{cell} [°C]'); ylabel('Voltage [V]'); title('Cell voltage');
 legend('V_{ch}', 'V_{dis}', 'E_{rev,ch}', 'E_{rev,dis}', 'Location', 'best');
+xline(T_link, ':', 'HandleVisibility', 'off');
 subplot(2, 2, 2);
 plot(sweepT.Tcell_C, sweepT.Qel_ch_MW, 'o-', sweepT.Tcell_C, sweepT.Qel_dis_MW, 's-', ...
      sweepT.Tcell_C, sweepT.Qlink_dis_MW, '^-', 'LineWidth', 1.5); grid on;
 xlabel('T_{cell} [°C]'); ylabel('Heat [MW]'); title('Electric heating and thermal link');
 legend('Q_{el} charging', 'Q_{el} discharging', 'thermal link (discharging)', 'Location', 'best');
+xline(T_link, ':', 'HandleVisibility', 'off');
 subplot(2, 2, 3);
 plot(sweepT.Tcell_C, sweepT.P_in_MW, 'o-', sweepT.Tcell_C, sweepT.P_out_MW, 's-', 'LineWidth', 1.5); grid on;
 xlabel('T_{cell} [°C]'); ylabel('Power [MW]'); title('Charge input / discharge net output');
 legend('P_{in}', 'P_{out}', 'Location', 'best');
+xline(T_link, ':', 'HandleVisibility', 'off');
 subplot(2, 2, 4);
 plot(sweepT.Tcell_C, sweepT.eta_ch_pct, 'o-', sweepT.Tcell_C, sweepT.eta_dis_pct, 's-', ...
      sweepT.Tcell_C, sweepT.eta_RT_pct, '^-', 'LineWidth', 1.5); grid on;
 xlabel('T_{cell} [°C]'); ylabel('Efficiency [%]'); title('Efficiency');
 legend('\eta_{ch}', '\eta_{dis}', '\eta_{RT}', 'Location', 'best');
+xline(T_link, ':', 'link 경계 820 °C', 'HandleVisibility', 'off', 'LabelOrientation', 'horizontal', ...
+      'LabelVerticalAlignment', 'top', 'LabelHorizontalAlignment', 'left');
 saveas(gcf, fullfile(outdir, 'fig_sweep_Tcell.png'));
 
 % (f) 손실 내역 (기준 조건): 충전 입력 전기 대비 비율
