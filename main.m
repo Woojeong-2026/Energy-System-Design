@@ -4,6 +4,13 @@
 %
 %  팀원 3 (통합 담당): 물성 계산 규칙 / 팀 연결 규칙 + 전체 시스템 통합 + 민감도 분석
 %
+%  팀원 (이름 / 학번)
+%    팀원 1 (충전 모드, Stream 1~13)   : 조수빈 / 2495028
+%    팀원 2 (방전 모드, Stream 14~29)  : 김유정 / 2372010
+%    팀원 3 (물성·통합·분석)           : 정우정 / 2470040
+%
+%  기준 문서: Term_Project_2026_Noon_Energy_revV4.pdf
+%
 %  이 스크립트 하나로 보고서의 모든 결과를 재현한다 (과제: "single main MATLAB script").
 %    [1] 기준 조건 (P = 5 bar, Tcell = 850 degC)
 %        (a) Stream 1~29 표, 원소/에너지수지 잔차
@@ -12,7 +19,10 @@
 %    [2] (d) 압력 스윕     P = 1, 2, 5, 10 bar
 %    [3] (e) 셀 온도 스윕  Tcell = 750, 800, 850, 900 degC
 %    [4] (f) 손실 내역과 민감도 분석 (효율 개선 방향)
-%    [5] 그림
+%    [5] (f) 개선안 계산 (system/run_improvement_analysis.m)
+%        과제 가정 안의 누적 개선안 ①~⑤, thermal link 경계값 점검,
+%        cf. 과제 가정 밖 설계 제안: 충전·방전 압력 분리 (CO2 재압축 일 포함)
+%    [6] 그림
 %  결과 CSV/PNG 는 results/ 폴더에 저장된다.
 %
 %  필요: MATLAB R2026a, Cantera 3.0.0 MATLAB toolbox (경로 등록)
@@ -25,11 +35,11 @@
 %      인자 없이 단독 실행하면 각 모드만 따로 분석한다.
 %    system/run_roundtrip.m     : 충전 + 방전 실행, 운전 시간 맞추기, 왕복 효율, 손실 내역 (팀원 3)
 %    system/check_mode_result.m : 두 모드 결과가 연결 규칙(이름, 단위, 부호)을 지키는지 검사 (팀원 3)
+%    system/run_improvement_analysis.m : (f) 개선안 누적 계산, 경계값 점검, cf. 압력 분리 (팀원 3)
 %    docs/interface_rules.md    : 팀 연결 규칙 전문 (스트림 형식, 장치 함수 입출력, 단위, 부호, 결과 필드)
-%    thermo/, system/ 의 나머지 : 예전 공통 물성/장치 함수. 충전 코드가 set/get 방식으로 바뀌기 전까지만 사용
 %
-%  물성 계산 (2026-11-28 팀 합의, 연결 규칙 [2])
-%    공통 물성 함수(thermo/) 대신 각 모드 파일이 Cantera 를 직접 set/get 한다 (수업 방식).
+%  물성 계산 (연결 규칙 [2])
+%    각 모드 파일이 Cantera 를 직접 set/get 한다 (수업 방식, 별도 물성 도우미 함수 없음).
 %      기체: Solution('gri30.yaml'),  흑연: Solution('graphite.yaml') (과제 지정)
 %      예) set(gas, 'T', T, 'P', P, 'X', X);  h = enthalpy_mole(gas);      % [J/kmol]
 %          set(gas, 'H', h_mass, 'P', P);     T = temperature(gas);        % h_mass [J/kg]
@@ -46,7 +56,6 @@ clear; clc; close all;
 here = fileparts(mfilename('fullpath'));         % 이 스크립트가 있는 폴더
 if isempty(here), here = pwd; end                % 섹션 단위로 실행할 때는 현재 폴더 사용
 addpath(here, fullfile(here, 'system'));         % 최상위(모드 파일, noon_config) + 통합 함수 폴더
-% (충전 코드가 아직 thermo/, system/ 공통 함수를 쓰는 동안에는 run_charging_analysis 가 스스로 경로를 추가한다)
 
 outdir = fullfile(here, 'results');              % 결과 저장 폴더
 if ~exist(outdir, 'dir'), mkdir(outdir); end
@@ -220,16 +229,14 @@ fprintf('--- 민감도 (기준 eta_RT = %.2f %%) ---\n', 100*B.eta_RT);
 disp(sens);
 writetable(sens, fullfile(outdir, 'sensitivity.csv'));
 
-% ---- 개선안 조합 예시: 민감도가 큰 항목을 함께 적용 ----
-%   열교환기 유용도 0.95, 공기 과잉률 2, 충전 반응기 870 degC (thermal link 작동)
-cfg_imp = noon_config('eff_hex', 0.95, 'lambda_O2', 2, 'TBch_C', 870);
-I1 = run_roundtrip(cfg_imp);
-fprintf('--- 개선안 조합 (eff_hex 0.95, lambda_O2 2, TB,ch 870 degC) ---\n');
-fprintf('  eta_ch %.2f -> %.2f %%,  eta_dis %.2f -> %.2f %%,  eta_RT %.2f -> %.2f %%\n', ...
-        100*B.eta_ch, 100*I1.eta_ch, 100*B.eta_dis, 100*I1.eta_dis, 100*B.eta_RT, 100*I1.eta_RT);
-save_case(I1, outdir, 'improved');
+%% [5] (f) 개선안 계산 ------------------------------------------------------
+%   A. 과제 가정 안: ①+②+③ (eff_hex 0.95, lambda_O2 2, TB,ch 870) 에 ④ P 1 bar, ⑤ TB,dis 830 을 누적
+%   B. thermal link 경계값(20 K) 점검: TB,ch 869/870/880, TB,dis 830/831, Tcell 820/819
+%   C. cf. 과제 가정 밖: 충전·방전 압력 분리 (revV4 는 같은 압력 P 로 CO2 저장)
+fprintf('\n================ [5] (f) 개선안 ================\n');
+IMP = run_improvement_analysis(B, outdir);
 
-%% [5] 그림 -----------------------------------------------------------------
+%% [6] 그림 -----------------------------------------------------------------
 % (d) 압력 영향: 평형, 순환량, 셀 전압, 압축 전력, 효율
 figure('Name', '(d) Pressure sweep', 'Color', 'w', 'Position', [100 100 1100 650]);
 subplot(2, 3, 1);

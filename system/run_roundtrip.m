@@ -3,7 +3,7 @@ function C = run_roundtrip(cfg, ~)
 %
 %   C = run_roundtrip(cfg)
 %     cfg : noon_config() 의 반환값 (팀 연결 규칙 [1]: 조건은 여기서만 받는다)
-%     두 번째 인자(예전 thermo_init 객체 th)는 받아도 쓰지 않는다.
+%     두 번째 인자는 예전 호출 형식 run_roundtrip(cfg, th) 호환용으로 받기만 하고 쓰지 않는다.
 %     물성은 각 모드 파일이 Cantera 를 직접 set/get 해서 구한다 (규칙 [2], 2026-11-28 팀 합의).
 %
 %   C.ch, C.dis : run_charging_analysis / run_discharging_analysis 결과 구조체
