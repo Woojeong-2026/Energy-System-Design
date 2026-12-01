@@ -2,130 +2,74 @@
 %  Energy System Design (38609) 2026 Fall - Term Project
 %  Carbon Oxygen Energy Storage Inspired by Noon Energy
 %
-%  팀원 3 (통합 담당): 물성 계산 규칙 / 팀 연결 규칙 + 전체 시스템 통합 + 민감도 분석
-%
 %  팀원 (이름 / 학번)
 %    팀원 1 (충전 모드, Stream 1~13)   : 조수빈 / 2495028
 %    팀원 2 (방전 모드, Stream 14~29)  : 김유정 / 2372010
 %    팀원 3 (물성·통합·분석)           : 정우정 / 2470040
 %
 %  기준 문서: Term_Project_2026_Noon_Energy_revV4.pdf
-%
 %  이 스크립트 하나로 보고서의 모든 결과를 재현한다 (과제: "single main MATLAB script").
-%    [1] 기준 조건 (P = 5 bar, Tcell = 850 degC)
-%        (a) Stream 1~29 표, 원소/에너지수지 잔차
-%        (b) 충전 입력 전력, 방전 순출력, 열부하/회수열/방출열
-%        (c) 충전/방전/왕복 효율, 운전 시간 맞추기
+%    [1] 기준 조건 (P = 5 bar, Tcell = 850 degC): (a) 스트림 / 수지 잔차, (b) 전력 / 열부하, (c) 효율
 %    [2] (d) 압력 스윕     P = 1, 2, 5, 10 bar
 %    [3] (e) 셀 온도 스윕  Tcell = 750, 800, 850, 900 degC
-%    [4] (f) 손실 내역과 민감도 분석 (효율 개선 방향)
-%    [5] (f) 개선안 계산 (system/run_improvement_analysis.m)
-%        과제 가정 안의 누적 개선안 ①~⑤, 동일 압력 스캔(①②③⑤), thermal link 경계값 점검,
-%        cf. 과제 가정 밖 설계 제안: 충전·방전 압력 분리 (CO2 재압축 일 포함)
-%    [6] 그림
-%  결과 CSV/PNG 는 results/ 폴더에 저장된다.
-%
+%    [4] (f) 손실 위치 -> 원인 -> 개선 (P, Tcell 은 (d), (e) 에서 다뤘으므로 여기서는 바꾸지 않는다)
+%    [5] 그림
+%    [6] 부록: 검산 / 확장 개념 (질의응답 대비, verification/ 와 extended/ 폴더)
+%  결과 CSV / PNG 는 results/ 폴더에 저장된다.
 %  필요: MATLAB R2026a, Cantera 3.0.0 MATLAB toolbox (경로 등록)
 %
 %  폴더 구성
-%    noon_config.m              : 과제 지정 조건 (모든 입력값)                       (팀원 3)
-%    run_charging_analysis.m    : 충전 모드 Stream 1~13                             (팀원 1)
-%    run_discharging_analysis.m : 방전 모드 Stream 14~29                            (팀원 2)
-%      두 파일 모두 R = run_xxx_analysis(cfg) 로 부르면 화면 출력 없이 결과만 돌려준다.
-%      인자 없이 단독 실행하면 각 모드만 따로 분석한다.
-%    system/run_roundtrip.m     : 충전 + 방전 실행, 운전 시간 맞추기, 왕복 효율, 손실 내역 (팀원 3)
-%    system/check_mode_result.m : 두 모드 결과가 연결 규칙(이름, 단위, 부호)을 지키는지 검사 (팀원 3)
-%    system/run_improvement_analysis.m : (f) 개선안 누적 계산, 경계값 점검, cf. 압력 분리 (팀원 3)
-%    docs/interface_rules.md    : 팀 연결 규칙 전문 (스트림 형식, 장치 함수 입출력, 단위, 부호, 결과 필드)
+%    noon_config.m              : 과제 지정 조건 (모든 입력값)                 (팀원 3)
+%    run_charging_analysis.m    : 충전 모드 Stream 1~13                       (팀원 1)
+%    run_discharging_analysis.m : 방전 모드 Stream 14~29                      (팀원 2)
+%    system/run_roundtrip.m     : 충전 + 방전, 운전 시간 맞추기, 효율, 손실 내역 (팀원 3)
+%    verification/              : 검산 (연결 규칙 검사, 물성 확인, 손계산 확인)
+%    extended/                  : 과제 가정 밖 확장 개념 (엑서지, 추가 열회수) - 발표 본문과 구분
 %
-%  물성 계산 (연결 규칙 [2])
-%    각 모드 파일이 Cantera 를 직접 set/get 한다 (수업 방식, 별도 물성 도우미 함수 없음).
-%      기체: Solution('gri30.yaml'),  흑연: Solution('graphite.yaml') (과제 지정)
-%      예) set(gas, 'T', T, 'P', P, 'X', X);  h = enthalpy_mole(gas);      % [J/kmol]
-%          set(gas, 'H', h_mass, 'P', P);     T = temperature(gas);        % h_mass [J/kg]
-%    장치 함수 구조(혼합기, HEX, 히터, 셀 ...)는 그대로 두고, 그 안의 물성 계산만 set/get 으로 쓴다.
-%
-%  부호 규약 (전체 공통, 연결 규칙 [5])
-%    수지 부호  : Q > 0 장치로 들어가는 열 (가열 필요),  W > 0 장치로 들어가는 전력
-%                 에너지수지 Q + W = sum(H_out) - sum(H_in)   (발전하는 SOFC 의 W 는 음수)
-%    성능표 부호: P_in (충전 입력), P_out (방전 순출력), 셀 전력, 분리기·압축 전력, 전기 가열은 양수 크기로 표기
-%    단위       : 계산은 SI (kmol/s, K, Pa, W). 표에서만 MW, degC, bar 로 바꾼다.
+%  물성: 각 모드 파일이 Cantera 를 직접 set/get 한다 (수업 방식).
+%    기체 Solution('gri30.yaml'),  흑연 Solution('graphite.yaml') (과제 지정)
+%    set(gas,'T',T,'P',P,'X',X); h = enthalpy_mole(gas);   set(gas,'H',h_mass,'P',P); T = temperature(gas);
+%  솔버: 재순환 루프는 질량수지 + 평형식이 2차방정식으로 정리되어 해석해로 푼다 (fzero / syms 불필요).
+%  부호: 수지 부호 Q > 0, W > 0 은 장치로 들어가는 열 / 전력.  Q + W = sum(H_out) - sum(H_in)
+%        성능표 부호: P_in, P_out, 셀 전력, 분리기·압축 전력, 전기 가열은 양수 크기
+%  단위: 계산은 SI (kmol/s, K, Pa, W). 표에서만 MW, degC, bar.
 
 clear; clc; close all;
 
-here = fileparts(mfilename('fullpath'));         % 이 스크립트가 있는 폴더
-if isempty(here), here = pwd; end                % 섹션 단위로 실행할 때는 현재 폴더 사용
-addpath(here, fullfile(here, 'system'));         % 최상위(모드 파일, noon_config) + 통합 함수 폴더
-
-outdir = fullfile(here, 'results');              % 결과 저장 폴더
+here = fileparts(mfilename('fullpath'));                 % 이 스크립트가 있는 폴더
+if isempty(here), here = pwd; end                        % 섹션 단위로 실행할 때
+addpath(here, fullfile(here, 'system'), fullfile(here, 'verification'), fullfile(here, 'extended'));
+outdir = fullfile(here, 'results');
 if ~exist(outdir, 'dir'), mkdir(outdir); end
 
-cfg = noon_config();                             % 과제 기준 조건
-MW  = 1e-6;                                      % W -> MW 환산 계수
+cfg = noon_config();                                     % 과제 기준 조건
+MW  = 1e-6;                                              % W -> MW
 
 %% [1] 기준 조건 ------------------------------------------------------------
 fprintf('\n================ [1] 기준 조건: P = %g bar, Tcell = %g degC ================\n', ...
         cfg.P_bar, cfg.Tcell_C);
-B   = run_roundtrip(cfg);                        % 충전 + 방전 + 왕복 효율 (+ 연결 규칙 검사)
-ch  = B.ch;                                      % 충전 모드 결과 (Stream 1~13)
-dis = B.dis;                                     % 방전 모드 결과 (Stream 14~29)
-
-% ---- 물성 확인: Cantera 의 h, s, g 관계 (과제: enthalpy, entropy, standard Gibbs energy) ----
-%   두 모드 파일은 평형상수 K_B 와 E° 계산에 gibbs_mole (순수 성분, p° = 1 bar) 을 쓴다.
-%   같은 상태에서 g° = h° - T s° 로 따로 계산해 같은 값인지 확인한다. [J/kmol]
-gas_chk = Solution('gri30.yaml');  c_chk = Solution('graphite.yaml');
-T_chk = [cfg.TBch_C, cfg.TBdis_C, cfg.Tcell_C] + 273.15;     % 반응기·셀 온도 [K]
-fprintf('\n--- 물성 확인: g° = h° - T s° (Cantera, p° = 1 bar) ---\n');
-for T = T_chk
-    for sp = ["CO", "CO2", "O2", "N2", "C(gr)"]                      % 과제 지정 물질 5개
-        if sp == "C(gr)"
-            ph = c_chk;  set(ph, 'T', T, 'P', cfg.p0);
-        else
-            ph = gas_chk;  set(ph, 'T', T, 'P', cfg.p0, 'X', char(sp + ":1"));
-        end
-        g_direct = gibbs_mole(ph);                                   % [J/kmol]
-        g_hs     = enthalpy_mole(ph) - T*entropy_mole(ph);           % h - T s [J/kmol]
-        fprintf('  T = %6.1f K  %-6s  h = %9.2f MJ/kmol  s = %7.2f kJ/(kmol K)  g = %9.2f MJ/kmol  |g - (h - Ts)| = %.1e J/kmol\n', ...
-                T, sp, enthalpy_mole(ph)*1e-6, entropy_mole(ph)*1e-3, g_direct*1e-6, abs(g_direct - g_hs));
-    end
-end
-
-% ---- 물성 출처 확인: 298.15 K 생성엔탈피를 NIST-JANAF 표 값과 비교 [MJ/kmol] ----
-%   Cantera 엔탈피는 298.15 K 원소 기준이므로 298.15 K 값이 곧 표준 생성엔탈피다.
-fprintf('--- 물성 확인: 298.15 K 생성엔탈피, Cantera vs NIST-JANAF [MJ/kmol] ---\n');
-sp_ref = ["CO", "CO2", "O2", "N2", "C(gr)"];
-h_ref  = [-110.53, -393.52, 0, 0, 0];                            % NIST-JANAF 표 값
-for k = 1:numel(sp_ref)
-    if sp_ref(k) == "C(gr)"
-        set(c_chk, 'T', 298.15, 'P', cfg.p0);  h_ct = enthalpy_mole(c_chk);
-    else
-        set(gas_chk, 'T', 298.15, 'P', cfg.p0, 'X', char(sp_ref(k) + ":1"));  h_ct = enthalpy_mole(gas_chk);
-    end
-    fprintf('  %-6s  Cantera %9.3f   NIST-JANAF %9.3f   차이 %7.3f\n', ...
-            sp_ref(k), h_ct*1e-6, h_ref(k), h_ct*1e-6 - h_ref(k));
-end
+B   = run_roundtrip(cfg);                                % 충전 + 방전 + 효율
+ch  = B.ch;                                              % 충전 결과 (Stream 1~13)
+dis = B.dis;                                             % 방전 결과 (Stream 14~29)
 
 % ---- (a) 스트림 표: 몰유량, 질량유량, 조성, 온도, 압력 ----
-streams = [ch.streams; dis.streams];             % Stream 1~29 를 한 표로
-fprintf('\n--- (a) Stream 1~29 ---\n');
-disp(streams);
+streams = [ch.streams; dis.streams];
+fprintf('\n--- (a) Stream 1~29 ---\n');  disp(streams);
 writetable(streams, fullfile(outdir, 'base_streams.csv'));
 
 % ---- (a) 원소수지 / 에너지수지 잔차 (장치별 + 전체 시스템) ----
 balance = [ch.balance; dis.balance];
-fprintf('--- (a) 원소수지 [kmol/s] / 에너지수지 [W] 잔차 ---\n');
-disp(balance);
+fprintf('--- (a) 원소수지 [kmol/s] / 에너지수지 [W] 잔차 ---\n');  disp(balance);
 writetable(balance, fullfile(outdir, 'base_balance.csv'));
-fprintf('  최대 원소 잔차   = %.2e kmol/s\n', ...
-        max(abs([balance.res_C; balance.res_O; balance.res_N])));
+fprintf('  최대 원소 잔차   = %.2e kmol/s\n', max(abs([balance.res_C; balance.res_O; balance.res_N])));
 fprintf('  최대 에너지 잔차 = %.2e W  (충전 입력 전력 대비 %.1e)\n', ...
         max(abs(balance.res_E_W)), max(abs(balance.res_E_W))/ch.P_in);
 
 % ---- 화학평형 / 재순환 ----
 fprintf('\n--- Boudouard 평형 (K_B = (p_CO2/p°)/(p_CO/p°)^2) 과 순환량 ---\n');
-fprintf('  충전 %g degC: K_B = %.4f, y_CO(7)  = %.4f, 셀 입구 n4  = %.4f kmol/s, 잔차 %.1e\n', ...
+fprintf('  충전 %g degC: K_B = %.4f, y_CO(7)  = %.4f, 셀 입구 n4  = %.4f kmol/s, lnK 잔차 %.1e\n', ...
         ch.eq.T_C, ch.eq.K_B, ch.eq.yCO, ch.eq.n_cell_in, ch.eq.res_lnK);
-fprintf('  방전 %g degC: K_B = %.4f, y_CO(18) = %.4f, 셀 입구 n19 = %.4f kmol/s, 잔차 %.1e\n', ...
+fprintf('  방전 %g degC: K_B = %.4f, y_CO(18) = %.4f, 셀 입구 n19 = %.4f kmol/s, lnK 잔차 %.1e\n', ...
         dis.eq.T_C, dis.eq.K_B, dis.eq.yCO, dis.eq.n_cell_in, dis.eq.res_lnK);
 
 % ---- 셀 / 분리기 전기화학 ----
@@ -138,11 +82,10 @@ fprintf('  CO2 분리기: x_CO2,15 = %.4f, V_sep,rev = %.5f V, I_sep = %.4e A\n'
         dis.sep.xCO2_15, dis.sep.V, dis.sep.I);
 
 % ---- (b) 열부하 / thermal link / 전기 가열 / 방출열 ----
-fprintf('\n--- (b) 충전 모드 열부하 [MW] ---\n');   disp(ch.heat);
-fprintf('--- (b) 방전 모드 열부하 [MW] ---\n');     disp(dis.heat);
+fprintf('\n--- (b) 충전 모드 열부하 [MW] ---\n');  disp(ch.heat);
+fprintf('--- (b) 방전 모드 열부하 [MW] ---\n');    disp(dis.heat);
 writetable(ch.heat,  fullfile(outdir, 'base_heat_charging.csv'));
 writetable(dis.heat, fullfile(outdir, 'base_heat_discharging.csv'));
-
 fprintf('--- (b) thermal link ---\n');
 fprintf('  충전: %.3f MW (%s -> %s)\n', ch.link.Q*MW,  ch.link.from,  ch.link.to);
 fprintf('  방전: %.3f MW (%s -> %s)\n', dis.link.Q*MW, dis.link.from, dis.link.to);
@@ -154,9 +97,6 @@ for k = 1:numel(hexAll)
     fprintf('  %s: Q = %8.3f MW (Q_max = %8.3f MW), 고온측 %.1f -> %.1f degC, 저온측 %.1f -> %.1f degC, 최소 온도차 %.1f K\n', ...
             h.name, h.Q*MW, h.Qmax*MW, h.Th_in - 273.15, h.Th_out - 273.15, ...
             h.Tc_in - 273.15, h.Tc_out - 273.15, h.dTmin);
-    if h.dTmin <= 0                              % 열이 고온 -> 저온으로 흐르는지 확인
-        warning('%s 내부에서 온도가 역전됩니다 (최소 온도차 %.2f K).', h.name, h.dTmin);
-    end
 end
 
 % ---- (b) 전력 내역 ----
@@ -165,37 +105,32 @@ fprintf('  셀 전력 W_cell         : %9.3f\n', ch.elec.W_cell*MW);
 fprintf('  전기 가열 합계         : %9.3f\n', ch.elec.Qel_tot*MW);
 fprintf('  P_in                   : %9.3f\n', ch.P_in*MW);
 fprintf('--- (b) 방전 순출력 [MW] ---\n');
-fprintf('  셀 전력 W_cell         : %9.3f\n', dis.elec.W_cell*MW);
+fprintf('  셀 전력 W_cell         : %9.3f\n',  dis.elec.W_cell*MW);
 fprintf('  CO2 분리기 W_sep       : %9.3f\n', -dis.elec.W_sep*MW);
 fprintf('  공기 압축 W_comp       : %9.3f\n', -dis.elec.W_comp*MW);
 fprintf('  전기 가열 합계         : %9.3f\n', -dis.elec.Qel_tot*MW);
-fprintf('  P_out                  : %9.3f\n', dis.P_out*MW);
+fprintf('  P_out                  : %9.3f\n',  dis.P_out*MW);
 fprintf('  방출열 합계: 충전 %.3f MW, 방전 %.3f MW, 배기(29) 현열 %.3f MW\n', ...
         ch.Qrej_tot*MW, dis.Qrej_tot*MW, dis.Q_exhaust*MW);
 
 % ---- (c) 효율 ----
-% 같은 탄소 재고 N_C 로 맞춘다: N_C = nC_ch t_ch = nC_dis t_dis
-%   eta_ch  = N_C LHV_C / E_in  = nC_ch LHV_C / P_in
-%   eta_dis = E_out / (N_C LHV_C) = P_out / (nC_dis LHV_C)
-%   eta_RT  = E_out / E_in = eta_ch eta_dis
+%   같은 탄소 재고 N_C = nC_ch t_ch = nC_dis t_dis 로 맞춘다
+%   eta_ch = nC_ch LHV_C / P_in,  eta_dis = P_out / (nC_dis LHV_C),  eta_RT = E_out/E_in = eta_ch eta_dis
 fprintf('\n--- (c) 효율 (LHV_C = %.1f kJ/mol) ---\n', cfg.LHV_C*1e-6);
 fprintf('  운전 시간 비 t_dis/t_ch = %.4f  (N_C,stored = N_C,consumed)\n', B.t_ratio);
 fprintf('  eta_ch  = %.4f (%.2f %%)\n', B.eta_ch,  100*B.eta_ch);
 fprintf('  eta_dis = %.4f (%.2f %%)\n', B.eta_dis, 100*B.eta_dis);
-fprintf('  eta_RT  = %.4f (%.2f %%)   [E_out/E_in 직접 계산: %.4f]\n', ...
-        B.eta_RT, 100*B.eta_RT, B.eta_RT_energy);
+fprintf('  eta_RT  = %.4f (%.2f %%)   [E_out/E_in 직접 계산: %.4f]\n', B.eta_RT, 100*B.eta_RT, B.eta_RT_energy);
 
 % ---- (c) 맞추지 않은 전력의 비가 왕복 효율이 아닌 이유 (수치 예) ----
-% 방전 탄소 소비 속도만 2 kmol/s 로 바꾸면 P_out 이 2배가 되어 P_out/P_in 도 2배가 된다.
-% 그러나 같은 탄소 재고는 절반 시간에 소진되므로(t_dis = t_ch/2) 에너지 비 E_out/E_in 은 그대로다.
-% 즉 전력의 비는 두 모드의 탄소 처리 속도를 어떻게 잡느냐에 따라 달라지는 값이고,
-% 왕복 효율은 같은 N_C 에 대한 에너지의 비로만 정의된다.
+%   방전 탄소 소비 속도만 2 kmol/s 로 바꾸면 P_out 이 2배 -> P_out/P_in 도 2배.
+%   그러나 같은 탄소 재고는 절반 시간에 소진되므로(t_dis = t_ch/2) E_out/E_in 은 그대로다.
 B2 = run_roundtrip(noon_config('nC_dis', 2.0));
 fprintf('  [예] 방전 속도 2 kmol/s: P_out/P_in = %.4f (전력 비),  t_dis/t_ch = %.2f,  E_out/E_in = %.4f (왕복 효율)\n', ...
         B2.dis.P_out/B2.ch.P_in, B2.t_ratio, B2.eta_RT_energy);
 
 %% [2] (d) 압력 스윕 --------------------------------------------------------
-P_list = [1 2 5 10];                             % 시스템 압력 [bar]
+P_list = [1 2 5 10];                                     % [bar]
 sweepP = table();
 for k = 1:numel(P_list)
     C = run_roundtrip(noon_config('P_bar', P_list(k)));
@@ -207,7 +142,7 @@ disp(sweepP);
 writetable(sweepP, fullfile(outdir, 'sweep_pressure.csv'));
 
 %% [3] (e) 셀 온도 스윕 (반응기 온도는 그대로) ------------------------------
-T_list = [750 800 850 900];                      % 셀 온도 [degC]
+T_list = [750 800 850 900];                              % [degC]
 sweepT = table();
 for k = 1:numel(T_list)
     C = run_roundtrip(noon_config('Tcell_C', T_list(k)));
@@ -217,83 +152,86 @@ end
 fprintf('\n================ [3] (e) 셀 온도 스윕 (P = %g bar) ================\n', cfg.P_bar);
 disp(sweepT);
 writetable(sweepT, fullfile(outdir, 'sweep_Tcell.csv'));
-% 셀 온도가 방전 반응기 온도(800 degC) + 20 K 보다 낮으면 thermal link 가 끊겨
-% 가스화 열을 전부 전기로 공급해야 하므로 방전 순출력이 음수가 될 수 있다.
-if any(sweepT.P_out_MW <= 0)
-    fprintf('  주의: P_out <= 0 인 조건이 있습니다 (순발전 불가). Qlink_dis_MW 열을 확인하세요.\n');
-end
+% 셀 온도 < 방전 반응기 온도(800) + 20 K 이면 thermal link 가 끊겨 가스화 열을 전부 전기로 공급한다.
 
-%% [4] (f) 손실 내역과 민감도 분석 ------------------------------------------
-fprintf('\n================ [4] (f) 손실 내역과 민감도 ================\n');
+%% [4] (f) 손실 위치 -> 원인 -> 개선 ------------------------------------------
+%  전기 -> 전기 저장이므로 사이클 한 바퀴의 에너지수지는
+%      e_in - e_out = (충전 + 방전 방출열) + 배기(29) 현열       [탄소 1 kmol 기준]
+%  즉 "손실" = 시스템 밖으로 버려지는 열이다. 어느 장치에서 얼마나 버리는지 보고,
+%  큰 손실부터 원인을 찾아 그 원인을 줄이는 설계 변수를 바꾼다.
+%  P 와 Tcell 은 (d), (e) 에서 다뤘으므로 (f) 에서는 바꾸지 않는다 (P = 5 bar, Tcell = 850 degC 고정).
+fprintf('\n================ [4] (f) 손실 위치 -> 원인 -> 개선 ================\n');
 
-% ---- 손실 내역: 충전 입력 전기 1 단위가 어디로 사라지는가 (탄소 1 kmol 기준) ----
-%   e_in - e_out = sum(방출열) + 배기 현열
-fprintf('--- 기준 조건 손실 내역 (e_in = %.2f, e_out = %.2f MJ/kmol-C) ---\n', ...
-        B.e_in*MW, B.e_out*MW);
+% ---- 4-1. 손실 위치 (기준 조건) ----
+fprintf('--- 4-1. 기준 조건 손실 내역 (e_in = %.1f, e_out = %.1f MJ/kmol-C) ---\n', B.e_in*MW, B.e_out*MW);
 disp(B.loss);
 fprintf('  사이클 에너지 닫힘 잔차 = %.2e J/kmol-C\n', B.closure);
-writetable(B.loss, fullfile(outdir, 'base_loss_breakdown.csv'));
+writetable(B.loss, fullfile(outdir, 'f_loss_base.csv'));
 
-% ---- 참고: 가역전압을 셀 출구 조성으로 계산했다면 (revV4 는 입구 4/12, 19/27 조성 사용) ----
-%   셀 전류 I 와 손실 0.10 V 는 그대로, E_rev 만 출구 조성(5/12, 20/28)으로 바꾼 비교.
-%   충전: V < V_tn 이므로 늘어난 셀 전력만큼 SOEC 흡열(전기 가열)이 줄어 P_in 은 그대로.
-%   방전: 줄어든 발전만큼 SOFC 발열이 늘지만 link 는 이미 가스화기 흡열(받는 쪽)로 제한되어
-%         늘어난 열은 전부 방출 -> P_out 은 I*dE 만큼 감소.
-iCO = speciesIndex(gas_chk, 'CO');  iCO2 = speciesIndex(gas_chk, 'CO2');  iO2 = speciesIndex(gas_chk, 'O2');
-Tc  = cfg.Tcell_C + 273.15;  Pp = cfg.P_bar*1e5/cfg.p0;           % 셀 온도 [K], P/p° [-]
-Rm  = cfg.Ru/1000;                                                % [J/(mol K)]
-Erev = @(E0, sf, so) E0 + Rm*Tc/(2*cfg.F)*log((sf.X(iCO)*Pp)*sqrt(so.X(iO2)*Pp)/(sf.X(iCO2)*Pp));
-E_ch_out  = Erev(ch.cell.E0,  ch.st{5},   ch.st{12});             % 출구 5, 12
-E_dis_out = Erev(dis.cell.E0, dis.st{20}, dis.st{28});            % 출구 20, 28
-P_out_ref = dis.P_out - dis.cell.I*(dis.cell.E_rev - E_dis_out);
-assert(E_ch_out + cfg.dV_loss < ch.cell.V_tn, '출구 조성 기준에서도 V < V_tn 이어야 합니다.');
-assert(dis.link.Q < cfg.f_link*abs(dis.units(string({dis.units.name}) == "SOFC").Q), ...
-       'link 가 가스화기 흡열로 제한되는 경우에만 이 비교가 성립합니다.');
-fprintf('--- 참고: 가역전압 조성 비교 (revV4 = 입구 조성) ---\n');
-fprintf('  SOEC E_rev: 입구 4/12 %.4f V, 출구 5/12 %.4f V -> 셀 전력 %+.2f MW, 전기 가열 %+.2f MW, P_in 그대로\n', ...
-        ch.cell.E_rev, E_ch_out, ch.cell.I*(E_ch_out - ch.cell.E_rev)*MW, -ch.cell.I*(E_ch_out - ch.cell.E_rev)*MW);
-fprintf('  SOFC E_rev: 입구 19/27 %.4f V, 출구 20/28 %.4f V -> P_out %.2f -> %.2f MW, eta_RT %.2f -> %.2f %%\n', ...
-        dis.cell.E_rev, E_dis_out, dis.P_out*MW, P_out_ref*MW, 100*B.eta_RT, 100*(P_out_ref/dis.nC)/(ch.P_in/ch.nC));
-
-% ---- 민감도: 한 번에 변수 하나만 바꾼다 (나머지는 기준 조건) ----
-%   {설정 이름, 시험 값들}
-sens_def = { ...
-    'eff_hex',   [0.75 0.95];   ...  % 열교환기 유용도
-    'lambda_O2', [2 4];         ...  % 공기 과잉률 (양론 대비 O2 배수)
-    'dV_loss',   [0.05 0.15];   ...  % 셀 전압 손실 [V]
-    'U_sofc',    [0.6 0.9];     ...  % SOFC 연료 이용률
-    'X_soec',    [0.5 0.9];     ...  % SOEC CO2 전환율
-    'TBdis_C',   [750 830];     ...  % 방전 반응기 온도 [degC]
-    'TBch_C',    [600 700 870]; ...  % 충전 반응기 온도 [degC] (870 = Tcell + 20 K, link 작동)
-    'f_link',    [0.70 1.00]};       % thermal link 회수 비율
-Parameter = strings(0, 1);  Value = zeros(0, 1);
-eta_ch_pct = zeros(0, 1);  eta_dis_pct = zeros(0, 1);  eta_RT_pct = zeros(0, 1);
-d_eta_RT_pt = zeros(0, 1);
-for i = 1:size(sens_def, 1)
-    for v = sens_def{i, 2}
-        C = run_roundtrip(noon_config(sens_def{i, 1}, v));
-        Parameter(end + 1, 1)   = sens_def{i, 1};                        %#ok<SAGROW>
-        Value(end + 1, 1)       = v;                                     %#ok<SAGROW>
-        eta_ch_pct(end + 1, 1)  = 100*C.eta_ch;                          %#ok<SAGROW>
-        eta_dis_pct(end + 1, 1) = 100*C.eta_dis;                         %#ok<SAGROW>
-        eta_RT_pct(end + 1, 1)  = 100*C.eta_RT;                          %#ok<SAGROW>
-        d_eta_RT_pt(end + 1, 1) = 100*(C.eta_RT - B.eta_RT);             %#ok<SAGROW> % 기준 대비 변화 [%p]
-    end
+% ---- 4-2. 손실 항목별 원인과 개선 수단 (한 번에 하나만 변경, 나머지는 기준) ----
+%  {설정 이름, 값, 겨냥한 손실 항목(B.loss.Item 이름), 원인 설명}
+lev = { ...
+ 'TBch_C',    870,  ["Carbon reactor"], ...
+     "충전 반응기 발열(650 degC)이 셀(850 degC)보다 차가워 link 불가 -> 870 degC (= Tcell + 20 K) 로 올려 SOEC 흡열에 공급";
+ 'TBch_C',    869,  ["Carbon reactor"], ...
+     "(경계 확인) 869 degC 는 온도차 19 K 라 link 불가 -> 손실은 그대로, 석출만 불리";
+ 'lambda_O2', 2,    ["Air compressor"; "Exhaust (stream 29) sensible heat"], ...
+     "과잉 공기(양론의 3배)를 압축·가열·배기 -> 2배로 줄임";
+ 'eff_hex',   0.95, ["Cooler 21-22"; "Exhaust (stream 29) sensible heat"; "Recycle cooler"], ...
+     "열교환기가 남긴 열(Q_max 의 15 %)이 쿨러와 배기로 버려짐 -> 유용도 0.95";
+ 'TBdis_C',   830,  ["SOFC"; "Cooler 21-22"], ...
+     "가스화 평형이 CO 쪽으로 -> SOFC 연료 희석 감소(전압 상승), 재순환 감소. 830 = Tcell - 20 K (link 유지)";
+ 'dV_loss',   0.05, ["SOFC"], ...
+     "(셀 성능) 과전압 손실 I*dV 가 SOFC 방출열이 됨 -> 0.05 V. 충전은 V < V_tn 이라 이득 없음";
+ 'f_link',    1.00, ["SOFC"], ...
+     "(확인) link 는 받는 쪽(가스화기 흡열)으로 제한되어 회수율을 올려도 효과 없음"};
+nL = size(lev, 1);
+Lever = strings(nL, 1);  Value = zeros(nL, 1);  Target = strings(nL, 1);
+Target_before_MJ = zeros(nL, 1);  Target_after_MJ = zeros(nL, 1);
+eta_ch_pct = zeros(nL, 1);  eta_dis_pct = zeros(nL, 1);  eta_RT_pct = zeros(nL, 1);  d_eta_RT_pt = zeros(nL, 1);
+for i = 1:nL
+    C = run_roundtrip(noon_config(lev{i, 1}, lev{i, 2}));
+    Lever(i) = lev{i, 1};  Value(i) = lev{i, 2};  Target(i) = strjoin(lev{i, 3}, " + ");
+    Target_before_MJ(i) = loss_of(B.loss, lev{i, 3});          % 겨냥한 손실: 바꾸기 전
+    Target_after_MJ(i)  = loss_of(C.loss, lev{i, 3});          %              바꾼 후
+    eta_ch_pct(i) = 100*C.eta_ch;  eta_dis_pct(i) = 100*C.eta_dis;  eta_RT_pct(i) = 100*C.eta_RT;
+    d_eta_RT_pt(i) = 100*(C.eta_RT - B.eta_RT);                % 기준 대비 [%p]
 end
-sens = table(Parameter, Value, eta_ch_pct, eta_dis_pct, eta_RT_pct, d_eta_RT_pt);
-fprintf('--- 민감도 (기준 eta_RT = %.2f %%) ---\n', 100*B.eta_RT);
-disp(sens);
-writetable(sens, fullfile(outdir, 'sensitivity.csv'));
+levTab = table(Lever, Value, Target, Target_before_MJ, Target_after_MJ, ...
+               eta_ch_pct, eta_dis_pct, eta_RT_pct, d_eta_RT_pt);
+fprintf('--- 4-2. 손실 항목별 개선 수단 (한 번에 하나, 기준 eta_RT = %.2f %%) ---\n', 100*B.eta_RT);
+disp(levTab);
+for i = 1:nL, fprintf('  %-9s = %-5g : %s\n', lev{i, 1}, lev{i, 2}, lev{i, 4}); end
+writetable(levTab, fullfile(outdir, 'f_levers.csv'));
 
-%% [5] (f) 개선안 계산 ------------------------------------------------------
-%   A. 과제 가정 안: ①+②+③ (eff_hex 0.95, lambda_O2 2, TB,ch 870) 에 ④ P 1 bar, ⑤ TB,dis 830 을 누적
-%      + 제안 운전점 ①~⑤ (P 2 bar), D. 동일 압력 스캔 P = 1~10 bar (①②③⑤ 설정)
-%   B. thermal link 경계값(20 K) 점검: TB,ch 869/870/880, TB,dis 830/831, Tcell 820/819
-%   C. cf. 과제 가정 밖: 충전·방전 압력 분리 (revV4 는 같은 압력 P 로 CO2 저장)
-fprintf('\n================ [5] (f) 개선안 ================\n');
-IMP = run_improvement_analysis(B, outdir);
+% ---- 4-3. 큰 손실부터 차례로 고치기 (누적) ----
+%  ① 충전 반응기 방출열 (가장 큰 손실) -> ② 공기 계통 -> ③ 열교환기 잔여 열 -> ④ SOFC 연료 희석
+steps = { ...
+    "기준 (revV4)",            {}; ...
+    "① TB,ch 870",            {'TBch_C', 870}; ...
+    "①+② lambda 2",          {'TBch_C', 870, 'lambda_O2', 2}; ...
+    "①+②+③ eff_hex 0.95",   {'TBch_C', 870, 'lambda_O2', 2, 'eff_hex', 0.95}; ...
+    "①~④ TB,dis 830",        {'TBch_C', 870, 'lambda_O2', 2, 'eff_hex', 0.95, 'TBdis_C', 830}};
+Step = strings(0, 1);  stepTab = table();
+for k = 1:size(steps, 1)
+    C = run_roundtrip(noon_config(steps{k, 2}{:}));
+    stepTab = [stepTab; summary_row(C)];                                 %#ok<AGROW>
+    Step(k, 1) = steps{k, 1};
+end
+stepTab = [table(Step), stepTab(:, {'P_in_MW', 'P_out_MW', 'Qlink_ch_MW', 'Qlink_dis_MW', ...
+           'n_recycle_ch', 'eta_ch_pct', 'eta_dis_pct', 'eta_RT_pct'})];
+BI = C;                                                  % 마지막 단계 (①~④) 결과
+fprintf('--- 4-3. 누적 개선 (P = %g bar, Tcell = %g degC 고정) ---\n', cfg.P_bar, cfg.Tcell_C);
+disp(stepTab);
+fprintf('  주의: ① 에서 충전 재순환량이 %.1f -> %.1f kmol/s 로 늘어난다 (과제 가정상 송풍기 일 무시).\n', ...
+        stepTab.n_recycle_ch(1), stepTab.n_recycle_ch(2));
+fprintf('--- 4-3. 개선 후 남은 손실 (e_in = %.1f, e_out = %.1f MJ/kmol-C) ---\n', BI.e_in*MW, BI.e_out*MW);
+disp(BI.loss);
+writetable(stepTab, fullfile(outdir, 'f_steps.csv'));
+writetable(BI.loss, fullfile(outdir, 'f_loss_improved.csv'));
+save_case(BI, outdir, 'improved');                       % 개선 조건의 (a)~(c) 표
 
-%% [6] 그림 -----------------------------------------------------------------
+%% [5] 그림 -----------------------------------------------------------------
 % (d) 압력 영향: 평형, 순환량, 셀 전압, 압축 전력, 효율
 figure('Name', '(d) Pressure sweep', 'Color', 'w', 'Position', [100 100 1100 650]);
 subplot(2, 3, 1);
@@ -326,8 +264,7 @@ saveas(gcf, fullfile(outdir, 'fig_sweep_pressure.png'));
 
 % (e) 셀 온도 영향: 전압, 전기 가열, thermal link, 효율
 figure('Name', '(e) Cell temperature sweep', 'Color', 'w', 'Position', [120 120 1100 650]);
-% 방전 thermal link 경계: Tcell = TB,dis + dT_link (= 820 degC). 그 아래에서는 link 0 (계단 변화)
-T_link = cfg.TBdis_C + cfg.dT_link;
+T_link = cfg.TBdis_C + cfg.dT_link;                      % 방전 link 경계 (820 degC)
 subplot(2, 2, 1);
 plot(sweepT.Tcell_C, sweepT.V_ch, 'o-', sweepT.Tcell_C, sweepT.V_dis, 's-', ...
      sweepT.Tcell_C, sweepT.Erev_ch, 'o--', sweepT.Tcell_C, sweepT.Erev_dis, 's--', 'LineWidth', 1.5); grid on;
@@ -354,71 +291,99 @@ xline(T_link, ':', 'link 경계 820 °C', 'HandleVisibility', 'off', 'LabelOrien
       'LabelVerticalAlignment', 'top', 'LabelHorizontalAlignment', 'left');
 saveas(gcf, fullfile(outdir, 'fig_sweep_Tcell.png'));
 
-% (f) 손실 내역 (기준 조건): 충전 입력 전기 대비 비율
-figure('Name', '(f) Loss breakdown', 'Color', 'w', 'Position', [140 140 900 500]);
-barh(B.loss.Share_of_Ein_pct); grid on;
-set(gca, 'YTick', 1:height(B.loss), 'YTickLabel', B.loss.Item + " [" + B.loss.Mode + "]", ...
-         'YDir', 'reverse');
-xlabel('Loss / charge input electricity [%]');
-title(sprintf('Loss breakdown at base case (\\eta_{RT} = %.1f %%)', 100*B.eta_RT));
-saveas(gcf, fullfile(outdir, 'fig_loss_breakdown.png'));
+% (f) 손실 위치: 기준 vs 개선 (①~④), 충전 입력 전기 1 kmol-C 당 [MJ]
+keyB = B.loss.Item  + " [" + B.loss.Mode  + "]";
+keyI = BI.loss.Item + " [" + BI.loss.Mode + "]";
+keyAll = unique([keyB; keyI], 'stable');
+Lb = zeros(numel(keyAll), 1);  Li = Lb;
+[~, loc] = ismember(keyB, keyAll);  Lb(loc) = B.loss.Loss_MJ_per_kmolC;
+[~, loc] = ismember(keyI, keyAll);  Li(loc) = BI.loss.Loss_MJ_per_kmolC;
+figure('Name', '(f) Loss breakdown', 'Color', 'w', 'Position', [140 140 950 520]);
+barh([Lb Li]); grid on;
+set(gca, 'YTick', 1:numel(keyAll), 'YTickLabel', keyAll, 'YDir', 'reverse', 'TickLabelInterpreter', 'none');
+xlabel('Rejected heat [MJ/kmol-C]');
+legend(sprintf('base (\\eta_{RT} = %.1f %%)', 100*B.eta_RT), ...
+       sprintf('improved ①~④ (\\eta_{RT} = %.1f %%)', 100*BI.eta_RT), 'Location', 'southeast');
+title('Where the energy is lost (P = 5 bar, T_{cell} = 850 °C)');
+saveas(gcf, fullfile(outdir, 'fig_f_loss_breakdown.png'));
 
-% (f) 민감도: 기준 대비 왕복 효율 변화 [%p]
-figure('Name', '(f) Sensitivity', 'Color', 'w', 'Position', [160 160 900 600]);
-barh(sens.d_eta_RT_pt); grid on;
-set(gca, 'YTick', 1:height(sens), 'YTickLabel', sens.Parameter + " = " + string(sens.Value), ...
+% (f) 개선 수단별 효과 (한 번에 하나) + 누적
+figure('Name', '(f) Levers and steps', 'Color', 'w', 'Position', [160 160 1100 450]);
+subplot(1, 2, 1);
+barh(levTab.d_eta_RT_pt); grid on;
+set(gca, 'YTick', 1:nL, 'YTickLabel', levTab.Lever + " = " + string(levTab.Value), ...
          'YDir', 'reverse', 'TickLabelInterpreter', 'none');
-xlabel('\Delta\eta_{RT} from base case [%-point]');
-title(sprintf('One-at-a-time sensitivity (base \\eta_{RT} = %.1f %%)', 100*B.eta_RT));
-saveas(gcf, fullfile(outdir, 'fig_sensitivity.png'));
+xlabel('\Delta\eta_{RT} from base [%-point]');  title('One lever at a time');
+subplot(1, 2, 2);
+bar(stepTab.eta_RT_pct); grid on;
+text(1:height(stepTab), stepTab.eta_RT_pct, compose('%.1f', stepTab.eta_RT_pct), ...
+     'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom');
+set(gca, 'XTick', 1:height(stepTab), 'XTickLabel', stepTab.Step, 'TickLabelInterpreter', 'none');
+ylabel('\eta_{RT} [%]');  title('Fix the largest loss first (cumulative)');
+saveas(gcf, fullfile(outdir, 'fig_f_levers_steps.png'));
 
+%% [6] 부록: 검산 / 확장 개념 (질의응답 대비) ---------------------------------
+%  verification/ : 결과가 맞는지 다른 방법으로 확인 (발표 본문 결과는 바뀌지 않음)
+%  extended/     : 과제 가정 밖의 확장 개념. 발표에서는 "cf." 로 본문과 구분한다.
+RUN_APPENDIX = true;
+if RUN_APPENDIX
+    fprintf('\n================ [6] 부록: 검산 ================\n');
+    verify_properties(cfg);                  % Cantera 물성: g = h - Ts, NIST 생성엔탈피, K_B 와 E° 를 dH, dS 로
+    verify_hand_calcs(B);                    % 손계산: 루프 해, 패러데이, 압축/분리 일, 에너지 닫힘
+    verify_voltage_composition(B);           % 가역전압을 입구(revV4) 대신 출구(revV3) 조성으로 계산하면?
+    fprintf('\n================ [6] 부록: 확장 개념 (cf., 과제 가정 밖) ================\n');
+    ext_exergy_of_losses(B, BI);             % Lecture 8: 버리는 열의 "질" (엑서지)
+    ext_heat_integration(B, BI);             % 추가 열회수 (O2 회수, 반응기 잉여열 -> H1), 송풍기 일 추정
+end
 fprintf('\n완료: 결과 파일은 "%s" 폴더에 저장되었습니다.\n', outdir);
 
 %% 로컬 함수 ----------------------------------------------------------------
 function row = summary_row(C)
-% 한 조건의 핵심 결과를 한 행짜리 표로 만든다 (스윕 요약표용).
-%   과제 (d) 가 묻는 항목: Boudouard 평형, 순환량, 셀 전압, 압축 전력, 효율
+% 한 조건의 핵심 결과를 한 행 표로 (스윕 / 개선 요약표용)
     ch = C.ch;  dis = C.dis;
-    s.P_bar        = C.cfg.P_bar;                % 압력 [bar]
-    s.Tcell_C      = C.cfg.Tcell_C;              % 셀 온도 [degC]
+    s.P_bar        = C.cfg.P_bar;                % [bar]
+    s.Tcell_C      = C.cfg.Tcell_C;              % [degC]
     s.K_ch         = ch.eq.K_B;                  % 충전 반응기 평형상수
     s.yCO_ch       = ch.eq.yCO;                  % Stream 7 CO 몰분율
-    s.n_cell_ch    = ch.eq.n_cell_in;            % Stream 4 유량 [kmol/s]
+    s.n_cell_ch    = ch.eq.n_cell_in;            % Stream 4 [kmol/s]
+    s.n_recycle_ch = ch.eq.n_recycle;            % Stream 9 [kmol/s]
     s.Erev_ch      = ch.cell.E_rev;              % SOEC 가역전압 [V]
     s.V_ch         = ch.cell.V;                  % SOEC 운전전압 [V]
     s.Wcell_ch_MW  = ch.elec.W_cell*1e-6;        % SOEC 전력 [MW]
     s.Qel_ch_MW    = ch.Qel_tot*1e-6;            % 충전 전기 가열 [MW]
     s.Qlink_ch_MW  = ch.link.Q*1e-6;             % 충전 thermal link [MW]
-    s.P_in_MW      = ch.P_in*1e-6;               % 충전 입력 전력 [MW]
+    s.P_in_MW      = ch.P_in*1e-6;               % 충전 입력 [MW]
     s.K_dis        = dis.eq.K_B;                 % 방전 반응기 평형상수
     s.yCO_dis      = dis.eq.yCO;                 % Stream 18 CO 몰분율
-    s.n_cell_dis   = dis.eq.n_cell_in;           % Stream 19 유량 [kmol/s]
+    s.n_cell_dis   = dis.eq.n_cell_in;           % Stream 19 [kmol/s]
     s.Erev_dis     = dis.cell.E_rev;             % SOFC 가역전압 [V]
     s.V_dis        = dis.cell.V;                 % SOFC 운전전압 [V]
     s.Wcell_dis_MW = dis.elec.W_cell*1e-6;       % SOFC 전력 [MW]
-    s.Wcomp_MW     = dis.elec.W_comp*1e-6;       % 공기 압축 전력 [MW]
-    s.Wsep_MW      = dis.elec.W_sep*1e-6;        % CO2 분리기 전력 [MW]
+    s.Wcomp_MW     = dis.elec.W_comp*1e-6;       % 공기 압축 [MW]
+    s.Wsep_MW      = dis.elec.W_sep*1e-6;        % CO2 분리기 [MW]
     s.Qel_dis_MW   = dis.Qel_tot*1e-6;           % 방전 전기 가열 [MW]
     s.Qlink_dis_MW = dis.link.Q*1e-6;            % 방전 thermal link [MW]
     s.P_out_MW     = dis.P_out*1e-6;             % 방전 순출력 [MW]
-    s.eta_ch_pct   = 100*C.eta_ch;               % 충전 효율 [%]
-    s.eta_dis_pct  = 100*C.eta_dis;              % 방전 효율 [%]
-    s.eta_RT_pct   = 100*C.eta_RT;               % 왕복 효율 [%]
-    % 수지 잔차 (모든 조건에서 닫히는지 확인)
-    bal = [ch.balance; dis.balance];
+    s.eta_ch_pct   = 100*C.eta_ch;
+    s.eta_dis_pct  = 100*C.eta_dis;
+    s.eta_RT_pct   = 100*C.eta_RT;
+    bal = [ch.balance; dis.balance];             % 모든 조건에서 수지가 닫히는지
     s.max_res_atom = max(abs([bal.res_C; bal.res_O; bal.res_N]));   % [kmol/s]
     s.max_res_E_W  = max(abs(bal.res_E_W));                         % [W]
     row = struct2table(s);
 end
 
 function save_case(C, outdir, tag)
-% 한 조건의 (a)~(c) 표를 CSV 로 저장한다 (과제 (d), (e): "Repeat parts (a)-(c)").
+% 한 조건의 (a)~(c) 표를 CSV 로 저장 (과제 (d), (e): "Repeat parts (a)-(c)")
     writetable([C.ch.streams; C.dis.streams], fullfile(outdir, ['streams_' tag '.csv']));
     writetable([C.ch.balance; C.dis.balance], fullfile(outdir, ['balance_' tag '.csv']));
     writetable([C.ch.heat; C.dis.heat],       fullfile(outdir, ['heat_' tag '.csv']));
     writetable(C.loss,                        fullfile(outdir, ['loss_' tag '.csv']));
-    % 열교환기 HEX 1, 3, 4: 전달열·최대 전달열 [W], 최소 온도차 [K], 입출구 온도 [K]
     hexTab = struct2table([C.ch.hex; C.dis.hex]);
-    hexTab.name = string(hexTab.name);           % 두 모드의 이름 형식(char/string) 통일
     writetable(hexTab, fullfile(outdir, ['hex_' tag '.csv']));
+end
+
+function L = loss_of(lossTab, items)
+% 손실 내역표에서 지정한 항목들의 합 [MJ/kmol-C] (항목이 없으면 0)
+    L = sum(lossTab.Loss_MJ_per_kmolC(ismember(lossTab.Item, items)));
 end

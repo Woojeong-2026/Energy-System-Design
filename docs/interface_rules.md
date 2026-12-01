@@ -8,7 +8,7 @@
 - 2026-11-28 팀 합의: 별도 물성 도우미 함수 없이 **각 모드 파일에서 Cantera를 직접 set/get** 한다(수업 방식).
   장치 함수 구조(혼합기, HEX, 히터, 반응기, 셀 …)를 두고, 그 안에서 물성을 set/get으로 구한다. (예전 `thermo/` 공통 함수는 삭제됨)
 - 기준 구현: `run_discharging_analysis.m` 머리 주석의 규칙 [1]~[7] (이 문서와 같은 내용)
-- 통합 코드가 자동으로 확인하는 항목: `system/check_mode_result.m` (규칙 [5], [6])
+- 통합 코드가 자동으로 확인하는 항목: `verification/check_mode_result.m` (규칙 [5], [6]의 단위·부호·수지)
 
 ---
 
@@ -97,7 +97,7 @@ stream.phase  = 'gas';           % 'gas' 또는 'graphite'
 | `R.sep` | –, V, A | | ○ | 필드: `xCO2_15, V, I` |
 
 `main.m`이 충전·방전 표를 `[ch.streams; dis.streams]`처럼 한 표로 합치므로 **열 이름과 순서가 같아야** 한다.
-`check_mode_result`는 이 표의 이름과 함께 단위 착오(nC를 mol/s로, 전력을 MW로, 온도를 °C로 넘긴 경우)와 부호를 검사한다.
+필드·열 이름이 틀리면 MATLAB이 접근하거나 표를 합칠 때 바로 오류를 낸다. `check_mode_result`는 그 밖의 단위 착오(nC를 mol/s로, 전력을 MW로, 온도를 °C로 넘긴 경우)와 부호, 수지 잔차를 검사한다.
 
 ## [7] 검산 허용오차 (충전 · 방전 같은 기준)
 
@@ -120,6 +120,6 @@ stream.phase  = 'gas';           % 'gas' 또는 'graphite'
 
 ## 과제 가정 밖 계산은 cf. 로 구분
 
-`system/run_improvement_analysis.m`의 충전·방전 압력 분리(충전 P_ch ≠ 방전 P_dis, CO2 재압축 일 포함)는
-revV4의 "CO2 is stored at 25 °C and the same pressure P" 가정을 바꾼 설계 제안이다.
-표·그림·발표에서 항상 **cf.** 로 표시하고, 과제 가정 안 결과(①~⑤ 누적)와 섞지 않는다.
+`extended/` 폴더의 계산(손실의 엑서지, 공정도에 없는 추가 열회수, 송풍기 일 추정)은 revV4 공정도·가정 밖의 확장 개념이다.
+`main.m` [6] 부록에서만 호출하고, 표·그림·발표에서 항상 **cf.** 로 표시해 본문 (a)~(f) 결과와 섞지 않는다.
+(f) 개선안은 (d), (e)에서 다룬 압력 P와 셀 온도 Tcell을 바꾸지 않고, 손실 항목을 직접 줄이는 설계 변수(TB,ch, λ, HEX 유용도, TB,dis)만 바꾼다.

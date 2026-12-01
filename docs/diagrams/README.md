@@ -7,8 +7,9 @@
 
 `main.m` → `run_roundtrip(cfg)` → 충전·방전 모델 → Cantera 순서로 호출합니다.
 물성은 별도 도우미 함수 없이 **각 모드 파일 안에서 Cantera를 직접 set/get** 합니다. (기준 문서: revV4)
-두 모델의 결과는 `check_mode_result`가 연결 규칙([`docs/interface_rules.md`](../interface_rules.md))대로 넘어왔는지 확인한 뒤 왕복 효율 계산에 씁니다.
-파란색은 팀원 3, 초록색은 팀원 1, 주황색은 팀원 2 담당입니다.
+두 모델의 결과는 `verification/check_mode_result`가 단위·부호·수지를 확인한 뒤 왕복 효율 계산에 씁니다.
+검산(`verification/`)과 과제 가정 밖 확장 개념(`extended/`)은 `main.m` [6] 부록에서 따로 호출합니다.
+파란색은 팀원 3, 초록색은 팀원 1, 주황색은 팀원 2 담당, 보라색은 검산·확장입니다.
 
 ```mermaid
 flowchart TB
@@ -16,21 +17,34 @@ flowchart TB
     classDef t1 fill:#E7F6EC,stroke:#2E8B57,color:#123d25
     classDef t2 fill:#FFF1E0,stroke:#D9822B,color:#4a2a07
     classDef cfg fill:#F3F3F3,stroke:#777,color:#222
+    classDef ver fill:#F4ECFB,stroke:#8E5BC4,color:#2e1648
 
-    MAIN["main.m<br/>(a)~(f) 전체 재현 · 압력/셀 온도 스윕 · 민감도 · 그림"]:::t3
+    MAIN["main.m<br/>(a)~(e) 재현 · (f) 손실 위치 → 원인 → 개선 · 그림<br/>[6] 부록: 검산 / 확장 개념 호출"]:::t3
     CFG["noon_config.m<br/>과제 지정 조건 (P, Tcell, TB, 효율 가정, 상수)"]:::cfg
     RT["system/run_roundtrip.m<br/>run_roundtrip(cfg)<br/>충전+방전 실행 · t_dis/t_ch 맞추기 · η_RT · 손실 내역"]:::t3
-    IMP["system/run_improvement_analysis.m<br/>(f) 개선안 ①~⑤ 누적 · 경계값 점검<br/>cf. 충전·방전 압력 분리 (과제 가정 밖)"]:::t3
-    CHK["system/check_mode_result.m<br/>결과 필드 · 단위(kmol/s, W, K) · 부호 검사"]:::t3
-    RULE["docs/interface_rules.md<br/>팀 연결 규칙 [1]~[7]<br/>스트림 형식 · 장치 함수 입출력 · 단위 · 부호 · 결과 필드"]:::cfg
+    RULE["docs/interface_rules.md<br/>팀 연결 규칙 [1]~[7]"]:::cfg
 
     subgraph MODES["모드 모델 (저장소 최상위) — 물성은 파일 안에서 Cantera set/get"]
         direction LR
-        CH["run_charging_analysis.m<br/>run_charging_analysis(cfg)<br/>Stream 1~13 · R.P_in · R.eta_ch<br/>장치 함수: mixer · HEX · heater · SOEC · carbon_reactor ..."]:::t1
-        DIS["run_discharging_analysis.m<br/>run_discharging_analysis(cfg)<br/>Stream 14~29 · R.P_out · R.eta_dis<br/>장치 함수: HEX · heater · gasifier · SOFC · CO2_separator ..."]:::t2
+        CH["run_charging_analysis.m<br/>Stream 1~13 · R.P_in · R.eta_ch<br/>mixer · HEX · heater · SOEC · carbon_reactor"]:::t1
+        DIS["run_discharging_analysis.m<br/>Stream 14~29 · R.P_out · R.eta_dis<br/>HEX · heater · gasifier · SOFC · CO2_separator"]:::t2
     end
 
-    CANTERA[("Cantera 3.0.0 MATLAB toolbox<br/>gri30.yaml (기체) · graphite.yaml (흑연)<br/>set · enthalpy_mole · gibbs_mole · temperature")]:::cfg
+    subgraph VER["verification/ — 검산 (본문 결과는 바뀌지 않음)"]
+        direction LR
+        CHK["check_mode_result.m<br/>단위 · 부호 · 수지 검사"]:::ver
+        VP["verify_properties.m<br/>g=h−Ts · NIST · K_B · E°"]:::ver
+        VH["verify_hand_calcs.m<br/>손계산 식 vs 코드 값"]:::ver
+        VV["verify_voltage_composition.m<br/>입구 vs 출구 조성 E_rev"]:::ver
+    end
+
+    subgraph EXT["extended/ — cf. 과제 가정 밖 확장 개념"]
+        direction LR
+        EX1["ext_exergy_of_losses.m<br/>손실의 엑서지 (Lecture 8)"]:::ver
+        EX2["ext_heat_integration.m<br/>O2 회수 · 반응기 잉여열 → H1 · 송풍기 일"]:::ver
+    end
+
+    CANTERA[("Cantera 3.0.0 MATLAB toolbox<br/>gri30.yaml · graphite.yaml")]:::cfg
 
     MAIN --> CFG
     MAIN --> RT
@@ -41,8 +55,8 @@ flowchart TB
     RULE -.-> DIS
     DIS -- "set / get" --> CANTERA
     CH -- "set / get" --> CANTERA
-    MAIN --> IMP
-    IMP --> RT
+    MAIN --> VER
+    MAIN --> EXT
 ```
 
 ## 2. 충전 모드 공정 흐름도 (Figure 2(a), Stream 1~13)
